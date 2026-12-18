@@ -31,7 +31,7 @@ class CloudyEar extends EventEmitter {
 
   check() {
     if (!this.bin || !fs.existsSync(this.bin)) {
-      return 'Parakeet helper not found. Run: npm run build:ear (then restart StackyAI).';
+      return 'Speech helper not found. Run: npm run build:ear (then restart StackyAI).';
     }
     return null;
   }
@@ -74,7 +74,7 @@ class CloudyEar extends EventEmitter {
       };
 
       child.on('error', (err) => {
-        this.emit('error', `Parakeet helper could not start: ${err.message}`);
+        this.emit('error', `Speech helper could not start: ${err.message}`);
         fail(err);
       });
 
@@ -110,13 +110,13 @@ class CloudyEar extends EventEmitter {
 
         for (const pending of this.pending.values()) {
           clearTimeout(pending.timer);
-          pending.reject(new Error('Parakeet helper stopped'));
+          pending.reject(new Error('Speech helper stopped'));
         }
         this.pending.clear();
 
         const reason = `${signal || code}${this.stderrTail ? `: ${this.stderrTail.slice(-400)}` : ''}`;
-        if (!settled) fail(new Error(`Parakeet helper exited (${reason})`));
-        else this.emit('error', `Parakeet helper exited (${reason})`);
+        if (!settled) fail(new Error(`Speech helper exited (${reason})`));
+        else this.emit('error', `Speech helper exited (${reason})`);
       });
     });
 
@@ -154,7 +154,7 @@ class CloudyEar extends EventEmitter {
 
   async transcribe(wavPath) {
     await this.start();
-    if (!this.child) throw new Error('Parakeet helper is not running');
+    if (!this.child) throw new Error('Speech helper is not running');
 
     const id = this.nextId++;
     return new Promise((resolve, reject) => {

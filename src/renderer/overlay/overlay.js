@@ -312,7 +312,10 @@ window.tanay.onStatus((s) => {
     setStatus('capturing screen…', 'busy');
   } else if (s === 'loading') {
     setStatus('loading speech model…', 'busy');
-  } else if (s.startsWith && s.startsWith('loading speech model')) {
+  } else if (s.startsWith && (s.startsWith('loading speech model') || s.startsWith('downloading speech model'))) {
+    // 'downloading' is the first-run 440 MB fetch; 'loading' is the cached warm
+    // start. Both are busy states, neither shows a percentage (FluidAudio
+    // reports per-file progress, which reads as stuck).
     setStatus(s, 'busy');
   } else if (s === 'thinking') {
     setStatus('thinking…', 'busy');

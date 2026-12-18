@@ -904,11 +904,32 @@ async function startListening() {
         if (!sharedEar) {
           sharedEar = new CloudyEar({ bin: earBin, modelsDir: cfg.cloudyvoice.parakeetModelsDir });
           sharedEar.on('loading', () => overlaySend('tanay:status', 'loading'));
-          sharedEar.on('progress', (percent) =>
-            overlaySend('tanay:status', `loading speech model… ${percent}%`)
-          );
-          sharedEar.on('ready', () => overlaySend('tanay:status', listening ? 'listening' : 'idle'));
-          sharedEar.on('error', (message) => overlaySend('tanay:error', `Parakeet: ${message}`));
+
+          // FluidAudio reports fractionCompleted per file, and Bark ships four
+          // components (preprocessor, encoder, decoder, joint). Passing that
+          // straight through counted 0-100 four times and left the panel reading
+          // "50%" for the whole 402 MB encoder download, which looks frozen.
+          // Report the stage instead of a percentage that lies.
+          sharedEar.on('progress', () => overlaySend('tanay:status', 'downloading speech model…'));
+
+          // A real stall (no network, full disk, killed helper) should surface a
+          // remedy rather than leave the panel on a status string forever.
+          const loadWatchdog = setTimeout(() => {
+            overlaySend(
+              'tanay:error',
+              'The speech model is taking too long to load.\n' +
+                'It downloads about 440 MB on first run. Check your connection, then restart StackyAI.'
+            );
+          }, 10 * 60 * 1000);
+
+          sharedEar.on('ready', () => {
+            clearTimeout(loadWatchdog);
+            overlaySend('tanay:status', listening ? 'listening' : 'idle');
+          });
+          sharedEar.on('error', (message) => {
+            clearTimeout(loadWatchdog);
+            overlaySend('tanay:error', `Speech model: ${message}`);
+          });
         }
       } else {
         cfg.cloudyvoice.engine = 'whisper';
