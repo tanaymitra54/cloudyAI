@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StackyAI onboarding — reference slice</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="onboarding.css" />
+  </head>
+  <!--
+    Static reference slice for the onboarding window rebuild. It is NOT wired
+    into the running app yet.
+
+    Purpose: hold the recovered window metrics (1100×720, not resizable,
+    traffic lights at 12, 12) and the four-step flow in one place that can be
+    opened in a browser and compared against Cluely side by side.
+
+    Flow: welcome → microphone permission → screen recording permission →
+    connected. One step is visible at a time; the other three stay in the
+    markup with `hidden` so the full structure is documented. The real window
+    swaps them in code.
+
+    Closing this window quits the app, so there is deliberately no dismiss
+    button — every step ends in a primary action, and the permission steps
+    also offer a quiet "Skip for now".
+
+    Everything here is markup and CSS only. No IPC, so opening this file
+    cannot disturb the real onboarding window.
+  -->
+  <body>
+    <main class="onboarding">
+      <!-- Step indicator: the only persistent chrome besides the actions. -->
+      <nav class="steps" aria-label="Onboarding progress">
+        <ol class="steps__list">
+          <li class="steps__item" data-state="done">
+            <span class="steps__dot"></span>
+            <span class="steps__label">Welcome</span>
+          </li>
+          <li class="steps__item" data-state="current" aria-current="step">
+            <span class="steps__dot"></span>
+            <span class="steps__label">Microphone</span>
+          </li>
+          <li class="steps__item" data-state="todo">
+            <span class="steps__dot"></span>
+            <span class="steps__label">Screen recording</span>
+          </li>
+          <li class="steps__item" data-state="todo">
+            <span class="steps__dot"></span>
+            <span class="steps__label">Connected</span>
+          </li>
+        </ol>
+      </nav>
+
+      <!-- Step 1: welcome. -->
+      <section class="step" hidden>
+        <h1 class="step__title">Welcome to StackyAI</h1>
+        <p class="step__explainer">
+          StackyAI listens to your meetings and helps you answer in real time.
+          It only takes a minute to set up.
+        </p>
+        <div class="step__actions">
+          <button class="btn btn--primary" type="button">Get started</button>
+        </div>
+      </section>
+
+      <!-- Step 2: microphone permission. Shown as the visible step. -->
+      <section class="step">
+        <h1 class="step__title">Allow microphone access</h1>
+        <p class="step__explainer">
+          StackyAI needs your microphone to hear the question you are asked,
+          so it can draft an answer for you. Audio never leaves your machine
+          until you ask for help.
+        </p>
+        <div class="step__actions">
+          <button class="btn btn--primary" type="button">Allow microphone</button>
+          <button class="btn btn--quiet" type="button">Skip for now</button>
+        </div>
+      </section>
+
+      <!-- Step 3: screen recording permission. -->
+      <section class="step" hidden>
+        <h1 class="step__title">Allow screen recording</h1>
+        <p class="step__explainer">
+          StackyAI reads what is on your screen — slides, code, documents — so
+          its answers use the same context you are looking at. Nothing is
+          recorded or stored.
+        </p>
+        <div class="step__actions">
+          <button class="btn btn--primary" type="button">
+            Allow screen recording
+          </button>
+          <button class="btn btn--quiet" type="button">Skip for now</button>
+        </div>
+      </section>
+
+      <!-- Step 4: connected. -->
+      <section class="step" hidden>
+        <h1 class="step__title">You are all set</h1>
+        <p class="step__explainer">
+          StackyAI is connected and ready. It will sit quietly at the top of
+          your screen until you need it.
+        </p>
+        <div class="step__actions">
+          <button class="btn btn--primary" type="button">Start listening</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
