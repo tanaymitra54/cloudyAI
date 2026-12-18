@@ -1,0 +1,304 @@
+/* StackyAI settings window slice: the full-window settings surface.
+ *
+ * Window metrics below are observed from Cluely 2.1.47 (see
+ * cluely-ref/FINDINGS.md). This is a full-window surface with a title bar,
+ * so it paints with the --theme-* palette, never --panel-*. Internal
+ * spacing is provisional until a screenshot pins it down; every value that
+ * came from their bundle is marked RECOVERED.
+ */
+
+body {
+  /* The preview centres the window on a page. In the real app this surface
+   * fills a 860x670 BrowserWindow with a hiddenInset title bar. */
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px; /* PROVISIONAL: preview-only breathing room */
+  background: #1b1919; /* preview-only backdrop; matches the panel slice */
+}
+
+/* ------------------------------------------------------------------ window */
+.settings-window {
+  width: var(--settings-width); /* RECOVERED: 860px */
+  height: var(--settings-height); /* RECOVERED: 670px */
+  min-width: var(--settings-min-width); /* RECOVERED: 760px */
+  min-height: var(--settings-min-height); /* RECOVERED: 560px */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--theme-background);
+  color: var(--theme-foreground);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--radius-lg); /* PROVISIONAL: preview-only frame edge */
+}
+
+/* RECOVERED: hiddenInset title bar, traffic lights at 20,18. The content
+ * area keeps ~52px of top inset so the lights never overlap content. */
+.titlebar {
+  flex: 0 0 52px; /* RECOVERED: ~52px top inset */
+  display: grid;
+  place-items: center;
+  border-bottom: 1px solid var(--theme-border);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.titlebar__title {
+  font-size: 13px; /* PROVISIONAL */
+  font-weight: 600; /* PROVISIONAL */
+  color: var(--theme-muted-foreground);
+}
+
+/* ------------------------------------------------------------- body layout */
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* ------------------------------------------------------------------ sidebar */
+.sidebar {
+  flex: 0 0 220px; /* PROVISIONAL: sidebar width not recovered yet */
+  border-right: 1px solid var(--theme-border);
+  padding: 12px 8px; /* PROVISIONAL */
+  overflow-y: auto;
+}
+
+.sidebar__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px; /* PROVISIONAL */
+}
+
+.sidebar__row {
+  padding: 7px 10px; /* PROVISIONAL */
+  border-radius: var(--radius-sm);
+  font-size: 13px; /* PROVISIONAL */
+  font-weight: 500; /* PROVISIONAL */
+  color: var(--theme-muted-foreground);
+  cursor: default;
+  white-space: nowrap;
+}
+
+.sidebar__row:hover {
+  background: var(--theme-accent);
+  color: var(--theme-accent-foreground);
+}
+
+.sidebar__row.is-active {
+  background: var(--theme-secondary);
+  color: var(--theme-secondary-foreground);
+}
+
+/* ------------------------------------------------------------------ content */
+.content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 24px 28px 40px; /* PROVISIONAL */
+}
+
+.section {
+  max-width: 560px; /* PROVISIONAL: keeps rows scannable in a wide pane */
+  margin-bottom: 32px; /* PROVISIONAL */
+}
+
+.section:last-child {
+  margin-bottom: 0;
+}
+
+.section__title {
+  margin: 0 0 4px; /* PROVISIONAL */
+  font-size: 15px; /* PROVISIONAL */
+  font-weight: 600; /* PROVISIONAL */
+  color: var(--theme-foreground);
+}
+
+.section__hint {
+  margin: 0 0 14px; /* PROVISIONAL */
+  font-size: 13px; /* PROVISIONAL */
+  line-height: 1.45;
+  color: var(--theme-muted-foreground);
+}
+
+/* ------------------------------------------------------------- cards + rows */
+.card {
+  background: var(--theme-card);
+  color: var(--theme-card-foreground);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--radius-lg);
+  padding: 4px 14px; /* PROVISIONAL */
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px; /* PROVISIONAL */
+  padding: 10px 0; /* PROVISIONAL */
+}
+
+.row + .row {
+  border-top: 1px solid var(--theme-border);
+}
+
+.row--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px; /* PROVISIONAL */
+}
+
+.row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px; /* PROVISIONAL */
+  min-width: 0;
+}
+
+.row__label {
+  font-size: 13px; /* PROVISIONAL */
+  font-weight: 500; /* PROVISIONAL */
+  color: var(--theme-foreground);
+}
+
+.row__label--danger {
+  color: var(--theme-destructive);
+}
+
+.row__description {
+  font-size: 12px; /* PROVISIONAL */
+  color: var(--theme-muted-foreground);
+}
+
+.row__value {
+  font-size: 13px; /* PROVISIONAL */
+  font-family: var(--app-font-mono);
+  color: var(--theme-muted-foreground);
+}
+
+/* ----------------------------------------------------------------- controls */
+.input {
+  width: 100%;
+  padding: 6px 10px; /* PROVISIONAL */
+  font: inherit;
+  font-size: 13px; /* PROVISIONAL */
+  color: var(--theme-foreground);
+  background: transparent;
+  border: 1px solid var(--theme-input);
+  border-radius: var(--radius-md);
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.input::placeholder {
+  color: var(--theme-muted-foreground);
+}
+
+.input:focus {
+  border-color: var(--theme-ring);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--theme-ring) 35%, transparent);
+}
+
+.input--select {
+  width: auto;
+  min-width: 160px; /* PROVISIONAL */
+}
+
+.input--area {
+  resize: vertical;
+  min-height: 72px; /* PROVISIONAL */
+  line-height: 1.45;
+}
+
+/* Toggle placeholder: static, no logic behind it. */
+.switch {
+  flex: 0 0 auto;
+  width: 36px; /* PROVISIONAL */
+  height: 20px; /* PROVISIONAL */
+  border-radius: 999px;
+  background: var(--theme-muted);
+  position: relative;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px; /* PROVISIONAL */
+  height: 16px; /* PROVISIONAL */
+  border-radius: 999px;
+  background: var(--theme-foreground);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.switch[data-on="true"] {
+  background: var(--theme-primary);
+}
+
+.switch[data-on="true"]::after {
+  transform: translateX(16px);
+  background: var(--theme-primary-foreground);
+}
+
+/* Shortcut keys. */
+.keybinding {
+  display: flex;
+  gap: 4px; /* PROVISIONAL */
+}
+
+.keybinding kbd {
+  min-width: 22px; /* PROVISIONAL */
+  padding: 2px 6px; /* PROVISIONAL */
+  text-align: center;
+  font-family: var(--app-font-mono);
+  font-size: 11px; /* PROVISIONAL */
+  color: var(--theme-foreground);
+  background: var(--theme-muted);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--radius-sm);
+}
+
+/* Buttons. */
+.button {
+  flex: 0 0 auto;
+  padding: 5px 12px; /* PROVISIONAL */
+  font: inherit;
+  font-size: 12px; /* PROVISIONAL */
+  font-weight: 500; /* PROVISIONAL */
+  color: var(--theme-secondary-foreground);
+  background: var(--theme-secondary);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.button:hover {
+  background: var(--theme-accent);
+}
+
+.button--danger {
+  color: var(--theme-destructive);
+  background: transparent;
+  border-color: color-mix(in oklch, var(--theme-destructive) 40%, transparent);
+}
+
+.button--danger:hover {
+  background: color-mix(in oklch, var(--theme-destructive) 12%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

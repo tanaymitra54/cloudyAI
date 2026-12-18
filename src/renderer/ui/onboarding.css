@@ -1,0 +1,190 @@
+/* StackyAI onboarding slice: the first-run window, at recovered metrics.
+ *
+ * Window size and traffic-light position below are observed from Cluely
+ * 2.1.47 (see cluely-ref/FINDINGS.md). Internal spacing is provisional until
+ * a screenshot pins it down; every value that came from their bundle is
+ * marked RECOVERED, everything else PROVISIONAL.
+ *
+ * This is a full-window surface with a title bar, so it paints with the
+ * --theme-* palette, never --panel-*.
+ */
+
+body {
+  /* The preview shows the window contents on a page. In the real app this is
+   * a fixed 1100×720, non-resizable window with a hiddenInset title bar. */
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  background: #17161a; /* preview-only backdrop; the real window is opaque */
+}
+
+/* ------------------------------------------------------------------ window */
+.onboarding {
+  width: var(--onboarding-width); /* RECOVERED: 1100px */
+  height: var(--onboarding-height); /* RECOVERED: 720px */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Traffic lights sit at 12, 12 (RECOVERED); keep content clear of them. */
+  padding-top: 56px; /* PROVISIONAL: inset past the traffic lights */
+  padding-inline: 48px; /* PROVISIONAL */
+  background: var(--theme-background);
+  color: var(--theme-foreground);
+  border-radius: var(--radius-lg); /* preview only; the real window is square */
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------- step indicator */
+.steps {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin-bottom: 96px; /* PROVISIONAL: gap between indicator and step copy */
+}
+
+.steps__list {
+  display: flex;
+  align-items: center;
+  gap: 40px; /* PROVISIONAL */
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--theme-muted-foreground);
+}
+
+.steps__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--theme-muted);
+  border: 1px solid var(--theme-border);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.steps__item[data-state="done"] {
+  color: var(--theme-foreground);
+}
+
+.steps__item[data-state="done"] .steps__dot {
+  background: var(--theme-primary);
+  border-color: transparent;
+}
+
+.steps__item[data-state="current"] {
+  color: var(--theme-foreground);
+  font-weight: 550;
+}
+
+.steps__item[data-state="current"] .steps__dot {
+  background: var(--theme-primary);
+  border-color: transparent;
+  animation: pulse 1.6s var(--ease-out) infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* --------------------------------------------------------------------- step */
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 520px; /* PROVISIONAL: readable line length for the copy */
+}
+
+.step[hidden] {
+  display: none;
+}
+
+.step__title {
+  margin: 0 0 16px; /* PROVISIONAL */
+  font-size: 28px; /* PROVISIONAL */
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--theme-foreground);
+}
+
+.step__explainer {
+  margin: 0 0 40px; /* PROVISIONAL */
+  font-size: 15px; /* PROVISIONAL */
+  line-height: 1.6;
+  color: var(--theme-muted-foreground);
+}
+
+/* ------------------------------------------------------------------ actions */
+.step__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px; /* PROVISIONAL */
+}
+
+.btn {
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.btn--primary {
+  padding: 10px 24px; /* PROVISIONAL */
+  font-size: 14px;
+  font-weight: 550;
+  border: 0;
+  background: var(--theme-primary);
+  color: var(--theme-primary-foreground);
+}
+
+.btn--primary:hover {
+  background: color-mix(in oklch, var(--theme-primary) 88%, white);
+}
+
+.btn--primary:focus-visible {
+  outline: 2px solid var(--theme-ring);
+  outline-offset: 2px;
+}
+
+/* The secondary action stays quiet: no fill, no border, muted text. */
+.btn--quiet {
+  padding: 6px 12px; /* PROVISIONAL */
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  color: var(--theme-muted-foreground);
+}
+
+.btn--quiet:hover {
+  color: var(--theme-foreground);
+}
+
+.btn--quiet:focus-visible {
+  outline: 2px solid var(--theme-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

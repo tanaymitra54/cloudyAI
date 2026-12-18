@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StackyAI settings — reference slice</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="settings-shell.css" />
+  </head>
+  <!--
+    Static reference slice for the settings window rebuild. It is NOT wired
+    into the running app yet: the live settings window still uses
+    src/renderer/settings/.
+
+    Purpose: hold the recovered window geometry (860x670, min 760x560,
+    hiddenInset title bar with traffic lights at 20,18, so ~52px of top
+    inset) and the shadcn --theme-* palette in one place that can be opened
+    in a browser and compared against Cluely side by side.
+
+    Everything here is markup and CSS only. No IPC, no form logic: rows are
+    static labels with placeholder inputs.
+
+    Because there is no JS to switch sections, all six sections are rendered
+    stacked inside the scrolling content pane. The real window shows one at
+    a time, driven by the sidebar.
+  -->
+  <body>
+    <!-- RECOVERED: 860x670 window, minimum 760x560. -->
+    <div class="settings-window">
+      <!-- RECOVERED: hiddenInset title bar, traffic lights at 20,18, so the
+           content area starts ~52px down and the lights never overlap it. -->
+      <header class="titlebar">
+        <span class="titlebar__title">Settings</span>
+      </header>
+
+      <div class="settings-body">
+        <!-- Section list. Width is provisional: not recovered yet. -->
+        <nav class="sidebar" aria-label="Settings sections">
+          <ul class="sidebar__list">
+            <li class="sidebar__row is-active">Providers</li>
+            <li class="sidebar__row">Models</li>
+            <li class="sidebar__row">Transcription</li>
+            <li class="sidebar__row">Shortcuts</li>
+            <li class="sidebar__row">Session context</li>
+            <li class="sidebar__row">About</li>
+          </ul>
+        </nav>
+
+        <!-- Scrolling content pane. All sections stacked for this slice. -->
+        <main class="content">
+          <section class="section" aria-labelledby="section-providers">
+            <h2 class="section__title" id="section-providers">Providers</h2>
+            <p class="section__hint">
+              Connect the AI providers StackyAI can use for answers.
+            </p>
+
+            <div class="card">
+              <div class="row">
+                <div class="row__text">
+                  <span class="row__label">OpenAI</span>
+                  <span class="row__description">GPT models for chat answers.</span>
+                </div>
+                <span class="switch" data-on="true" role="switch" aria-checked="true" aria-label="OpenAI enabled"></span>
+              </div>
+              <div class="row">
+                <div class="row__text">
+                  <span class="row__label">Anthropic</span>
+                  <span class="row__description">Claude models for chat answers.</span>
+                </div>
+                <span class="switch" data-on="false" role="switch" aria-checked="false" aria-label="Anthropic enabled"></span>
+              </div>
+              <div class="row row--stacked">
+                <label class="row__label" for="api-key">API key</label>
+                <input class="input" id="api-key" type="password" placeholder="sk-…" />
+              </div>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="section-models">
+            <h2 class="section__title" id="section-models">Models</h2>
+            <p class="section__hint">
+              Pick which model answers questions and which one transcribes.
+            </p>
+
+            <div class="card">
+              <div class="row">
+                <div class="row__text">
+                  <span class="row__label">Chat model</span>
+                  <span class="row__description">Used for live answers.</span>
+                </div>
+                <select class="input input--select">
+                  <option>GPT-5.2</option>
+                  <option>Claude Sonnet 5.5</option>
+                </select>
+              </div>
+              <div class="row">
+                <div class="row__text">
+                  <span class="row__label">Fast model</span>
+                  <span class="row__description">Used when latency matters.</span>
+                </div>
+                <select class="input input--select">
+                  <option>GPT-5.4 mini</option>
+                  <option>Claude Haiku 5.5</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="section-transcription">
+            <h2 class="section__title" id="section-transcription">Transcription</h2>
+            <p class="section__hint">
+              Control how your microphone audio is turned into text.
+            </p>
+
+            <div class="card">
+              <div class="row">
+                <div class="row__text">
+                  <span class="row__label">Language</span>
+                  <span class="row__description">Spoken language to expect.</span>
+                </div>
+                <select class="input input--select">
+                  <option>Auto-detect</option>
+                  <option>English</option>
+                </select>
+              </div>
+              <div class="row">
+                <div class="row__text">
+                  <span class="row__label">Live captions</span>
+                  <span class="row__description">Show words as they are heard.</span>
+                </div>
+                <span class="switch" data-on="true" role="switch" aria-checked="true" aria-label="Live captions enabled"></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="section-shortcuts">
+            <h2 class="section__title" id="section-shortcuts">Shortcuts</h2>
+            <p class="section__hint">
+              Global keys that work while StackyAI is in the background.
+            </p>
+
+            <div class="card">
+              <div class="row">
+                <span class="row__label">Toggle listening</span>
+                <span class="keybinding"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd></span>
+              </div>
+              <div class="row">
+                <span class="row__label">Ask about the screen</span>
+                <span class="keybinding"><kbd>⌘</kbd><kbd>↩</kbd></span>
+              </div>
+              <div class="row">
+                <span class="row__label">Hide the panel</span>
+                <span class="keybinding"><kbd>⌘</kbd><kbd>\</kbd></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="section-context">
+            <h2 class="section__title" id="section-context">Session context</h2>
+            <p class="section__hint">
+              Background StackyAI can use to tailor answers during a session.
+            </p>
+
+            <div class="card">
+              <div class="row row--stacked">
+                <label class="row__label" for="resume">Resume</label>
+                <textarea class="input input--area" id="resume" rows="4" placeholder="Paste your resume here…"></textarea>
+              </div>
+              <div class="row row--stacked">
+                <label class="row__label" for="job-description">Job description</label>
+                <textarea class="input input--area" id="job-description" rows="4" placeholder="Paste the job description here…"></textarea>
+              </div>
+            </div>
+          </section>
+
+          <section class="section" aria-labelledby="section-about">
+            <h2 class="section__title" id="section-about">About</h2>
+
+            <div class="card">
+              <div class="row">
+                <span class="row__label">Version</span>
+                <span class="row__value">0.1.0</span>
+              </div>
+              <div class="row">
+                <span class="row__label">Check for updates</span>
+                <button class="button" type="button">Check now</button>
+              </div>
+              <div class="row">
+                <span class="row__label row__label--danger">Sign out</span>
+                <button class="button button--danger" type="button">Sign out</button>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </body>
+</html>
