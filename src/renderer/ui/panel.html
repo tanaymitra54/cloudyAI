@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StackyAI panel — reference slice</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <!--
+    Static reference slice for the overlay rebuild. It is NOT wired into the
+    running app yet: the live overlay still uses src/renderer/overlay/.
+
+    Purpose: hold the recovered geometry (163px pill, 690px chat, 6px gap,
+    25px top offset) and the warm-charcoal palette in one place that can be
+    opened in a browser and compared against Cluely side by side.
+
+    Everything here is markup and CSS only. No IPC, so opening this file cannot
+    disturb the real panel.
+  -->
+  <body>
+    <!-- RECOVERED: 163px wide, centred at the top of the display, 25px down. -->
+    <div class="pill panel-surface">
+      <span class="pill__dot" data-state="listening"></span>
+      <span class="pill__label">Listening</span>
+    </div>
+
+    <!-- RECOVERED: 690px wide (min = max), 6px below the pill. -->
+    <div class="chat panel-surface">
+      <div class="chat__error">
+        <span>Screen Recording is off for StackyAI.</span>
+        <button class="chat__error-action" type="button">Open Settings</button>
+      </div>
+
+      <div class="chat__body">
+        <p>
+          <strong>Rate limiting for a public API</strong>
+        </p>
+        <p>
+          Start with a token bucket per tenant, because it absorbs bursts while
+          holding a predictable average. A sliding window is fairer across a
+          fleet but needs shared state, which costs you a round trip on every
+          request.
+        </p>
+        <p>
+          For bursts from a single tenant, cap the bucket depth and add a short
+          penalty window. That keeps one noisy caller from starving the rest.
+        </p>
+      </div>
+
+      <div class="chat__thinking">
+        <span></span><span></span><span></span>
+      </div>
+
+      <div class="chat__composer">
+        <input class="chat__input" type="text" placeholder="Ask anything…" />
+        <button class="chat__send" type="button" aria-label="Send">↑</button>
+      </div>
+    </div>
+  </body>
+</html>

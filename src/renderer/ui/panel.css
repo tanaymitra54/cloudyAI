@@ -1,0 +1,202 @@
+/* StackyAI overlay slice: the two floating windows, at recovered metrics.
+ *
+ * Sizes and offsets below are observed from Cluely 2.1.47 (see
+ * cluely-ref/FINDINGS.md). Internal spacing is provisional until a screenshot
+ * pins it down; every value that came from their bundle is marked RECOVERED.
+ */
+
+body {
+  /* The preview lays both windows out on one page. In the real app each gets
+   * its own frameless, transparent BrowserWindow. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--chat-gap); /* RECOVERED: chat sits 6px under the pill */
+  padding-top: var(--control-top-offset); /* RECOVERED: 25px below the menu bar */
+  min-height: 100vh;
+  background: #1b1919; /* preview-only backdrop; the real window is transparent */
+}
+
+/* ------------------------------------------------------------------ control */
+.pill {
+  width: var(--control-width); /* RECOVERED: 163px */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: default;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+.pill__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--panel-fg-muted);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.pill__dot[data-state="listening"] {
+  background: var(--theme-primary);
+  animation: pulse 1.6s var(--ease-out) infinite;
+}
+
+.pill__dot[data-state="error"] {
+  background: var(--theme-destructive);
+}
+
+.pill__label {
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  color: var(--panel-fg);
+  white-space: nowrap;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* --------------------------------------------------------------------- chat */
+.chat {
+  width: var(--chat-width); /* RECOVERED: 690px, min = max */
+  max-width: var(--chat-width);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chat__body {
+  padding: 18px 20px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--panel-fg);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.chat__body p {
+  margin: 0 0 12px;
+}
+
+.chat__body p:last-child {
+  margin-bottom: 0;
+}
+
+.chat__body strong {
+  font-weight: 650;
+}
+
+/* Streaming indicator: three dots while the model has produced nothing. */
+.chat__thinking {
+  display: flex;
+  gap: 5px;
+  padding: 4px 20px 16px;
+}
+
+.chat__thinking span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-fg-muted);
+  animation: pulse 1.2s var(--ease-out) infinite;
+}
+
+.chat__thinking span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.chat__thinking span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Composer: the input the user can type into instead of speaking. */
+.chat__composer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--panel-border);
+  background: var(--panel-bg-raised);
+}
+
+.chat__input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--panel-fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.chat__input::placeholder {
+  color: var(--panel-fg-muted);
+}
+
+.chat__send {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--panel-bg-muted);
+  color: var(--panel-fg);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.chat__send:hover {
+  background: var(--panel-border-strong);
+}
+
+/* Error state: the panel must offer a remedy, never a bare error string. */
+.chat__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 18px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--panel-fg);
+  background: color-mix(in oklch, var(--theme-destructive) 12%, var(--panel-bg));
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.chat__error-action {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border: 1px solid var(--panel-border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--panel-fg);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.chat__error-action:hover {
+  background: var(--panel-bg-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

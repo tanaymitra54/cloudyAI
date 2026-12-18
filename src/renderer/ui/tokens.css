@@ -1,0 +1,123 @@
+/* StackyAI design tokens.
+ *
+ * Values recovered from Cluely 2.1.47 (see cluely-ref/tokens.json and
+ * cluely-ref/FINDINGS.md). Two palettes exist in that app and both are kept:
+ *
+ *   --theme-*   the shadcn/oklch set used by settings and full-page surfaces
+ *   --panel-*   the warm charcoal set their overlay actually paints with
+ *
+ * The panel set wins on anything floating over the desktop; the theme set wins
+ * inside a window with a title bar. Do not mix them on one surface.
+ */
+
+:root {
+  /* Typography. Cluely ships no custom font: it is the system stack. */
+  --app-font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --app-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
+  /* Geometry. 0.625rem is the recovered shadcn radius base. */
+  --radius: 0.625rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Recovered window metrics. */
+  --control-width: 163px;
+  --control-top-offset: 25px;
+  --chat-width: 690px;
+  --chat-gap: 6px;
+  --settings-width: 860px;
+  --settings-height: 670px;
+  --settings-min-width: 760px;
+  --settings-min-height: 560px;
+  --onboarding-width: 1100px;
+  --onboarding-height: 720px;
+  --notification-width: 360px;
+  --notification-height: 300px;
+
+  /* Motion. Placeholder durations until screenshots pin the real ones. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+
+  /* ---- floating panel palette (warm charcoal, painted on the pill/chat) ---- */
+  --panel-bg: #292626;
+  --panel-bg-raised: #333030;
+  --panel-bg-muted: #403d3d;
+  --panel-bg-popover: #383434;
+  --panel-fg: #f2f0f0;
+  --panel-fg-muted: #aaa6a6;
+  --panel-border: #ffffff1a;
+  --panel-border-strong: #ffffff2e;
+  --panel-accent: #b8b8bd;
+  --panel-accent-fg: #202022;
+
+  /* ---- full-window theme (oklch, shadcn-compatible) ---- */
+  --theme-background: oklch(14.1% 0.005 285.823);
+  --theme-foreground: oklch(98.5% 0 0);
+  --theme-card: oklch(21% 0.006 285.885);
+  --theme-card-foreground: oklch(98.5% 0 0);
+  --theme-popover: oklch(21% 0.006 285.885);
+  --theme-popover-foreground: oklch(98.5% 0 0);
+  --theme-primary: oklch(68% 0.15 237);
+  --theme-primary-foreground: oklch(29% 0.06 243);
+  --theme-secondary: oklch(27.4% 0.006 286.033);
+  --theme-secondary-foreground: oklch(98.5% 0 0);
+  --theme-muted: oklch(27.4% 0.006 286.033);
+  --theme-muted-foreground: oklch(70.5% 0.015 286.067);
+  --theme-accent: oklch(27.4% 0.006 286.033);
+  --theme-accent-foreground: oklch(98.5% 0 0);
+  --theme-destructive: oklch(70.4% 0.191 22.216);
+  --theme-border: oklch(100% 0 0 / 0.1);
+  --theme-input: oklch(100% 0 0 / 0.15);
+  --theme-ring: oklch(55.2% 0.016 285.938);
+}
+
+/* Light theme, kept because the recovered set includes it and some surfaces
+ * follow the system appearance. */
+:root[data-theme="light"] {
+  --theme-background: oklch(100% 0 0);
+  --theme-foreground: oklch(14.1% 0.005 285.823);
+  --theme-card: oklch(100% 0 0);
+  --theme-card-foreground: oklch(14.1% 0.005 285.823);
+  --theme-popover: oklch(100% 0 0);
+  --theme-popover-foreground: oklch(14.1% 0.005 285.823);
+  --theme-primary: oklch(59% 0.14 242);
+  --theme-primary-foreground: oklch(98% 0.01 237);
+  --theme-secondary: oklch(96.7% 0.001 286.375);
+  --theme-secondary-foreground: oklch(21% 0.006 285.885);
+  --theme-muted: oklch(96.7% 0.001 286.375);
+  --theme-muted-foreground: oklch(55.2% 0.016 285.938);
+  --theme-accent: oklch(96.7% 0.001 286.375);
+  --theme-accent-foreground: oklch(21% 0.006 285.885);
+  --theme-destructive: oklch(57.7% 0.245 27.325);
+  --theme-border: oklch(92% 0.004 286.32);
+  --theme-input: oklch(92% 0.004 286.32);
+  --theme-ring: oklch(70.5% 0.015 286.067);
+}
+
+/* Window chrome is transparent everywhere: the panel paints its own surface. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-family: var(--app-font-family);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Floating surfaces share one shape: raised card, hairline border, rounded. */
+.panel-surface {
+  background: var(--panel-bg);
+  color: var(--panel-fg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-lg);
+}
