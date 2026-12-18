@@ -22,7 +22,7 @@
       <label class="row">
         <span>Engine</span>
         <select id="sttEngine">
-          <option value="parakeet">Parakeet TDT 0.6B v2 — Neural Engine (fast)</option>
+          <option value="parakeet">Underdog Bark 3.0 Clean — Neural Engine (fast)</option>
           <option value="whisper">whisper.cpp — local fallback</option>
         </select>
       </label>
@@ -33,11 +33,11 @@
           <label class="check"><input type="checkbox" id="captureMic" /> My voice — microphone</label>
         </span>
       </label>
-      <label class="row">
+      <label class="row" id="sttModelRow">
         <span>Whisper model</span>
         <select id="sttModel"></select>
       </label>
-      <p class="hint">Both sources can run at once: the conversation is labelled <b>them</b> (left) and <b>you</b> (right). System audio needs Screen &amp; System Audio Recording permission; your voice needs Microphone permission. Parakeet keeps the model loaded and decodes a question in about 0.2 s.</p>
+      <p class="hint">Both sources can run at once: the conversation is labelled <b>them</b> (left) and <b>you</b> (right). System audio needs Screen &amp; System Audio Recording permission; your voice needs Microphone permission. The Bark model stays loaded, so a question decodes in well under a second.</p>
     </section>
 
     <section>

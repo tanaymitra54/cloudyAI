@@ -43,7 +43,7 @@ function resolveBin(bin, knownDirs = defaultBinDirs()) {
 }
 
 /**
- * Where the Bark/Parakeet helper lives: an explicit config path, the copy
+ * Where the Bark helper lives: an explicit config path, the copy
  * electron-builder puts in Contents/Resources, or the SwiftPM build in dev.
  */
 function resolveEarBin() {

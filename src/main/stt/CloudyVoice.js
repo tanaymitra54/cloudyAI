@@ -92,7 +92,7 @@ class CloudyVoice extends EventEmitter {
 
     // engine: 'parakeet' (FluidAudio, Neural Engine) or 'whisper' (whisper.cpp).
     // A shared `ear` is injected when two sources run at once, so the ~600 MB
-    // Parakeet model is loaded and kept in memory exactly once.
+    // Bark model is loaded and kept in memory exactly once.
     this.ear = null;
     if (cfg.ear) {
       this.ear = cfg.ear;
@@ -160,7 +160,7 @@ class CloudyVoice extends EventEmitter {
     fs.mkdirSync(this.tmpDir, { recursive: true });
     this.running = true;
     this.reset();
-    // Parakeet loads its model once; start that now rather than on the first question.
+    // Bark loads its model once; start that now rather than on the first question.
     this.ear?.warm();
     this.emit('status', 'listening');
     return true;
@@ -290,7 +290,7 @@ class CloudyVoice extends EventEmitter {
     this.pendingAt = Date.now();
     this.utteranceId = utteranceId;
 
-    // Trim most of the trailing pause. Parakeet needs a short tail to finish
+    // Trim most of the trailing pause. Bark needs a short tail to finish
     // the last word; decoding 500 ms of silence only costs time.
     let trimMs = Math.max(0, this.silenceMs - 150);
     while (trimMs > 0 && this.seg.length > 1) {
@@ -391,7 +391,7 @@ class CloudyVoice extends EventEmitter {
       return text;
     };
 
-    // Parakeet keeps the model loaded, so this is one request over stdin.
+    // Bark keeps the model loaded, so this is one request over stdin.
     if (this.ear) {
       return this.ear
         .transcribe(wav)

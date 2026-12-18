@@ -37,6 +37,7 @@ const visionHintEl = document.getElementById('visionHint');
 const apiKeyEl = document.getElementById('apiKey');
 const keyHintEl = document.getElementById('keyHint');
 const sttModelEl = document.getElementById('sttModel');
+const sttModelRowEl = document.getElementById('sttModelRow');
 const sttEngineEl = document.getElementById('sttEngine');
 const captureSystemEl = document.getElementById('captureSystem');
 const captureMicEl = document.getElementById('captureMic');
@@ -272,6 +273,13 @@ const AUTO_VISION = {
   'opencode-go': 'gemini-4-argon',
 };
 
+// The Whisper model row only applies to the whisper.cpp engine. Leaving it
+// visible while the Bark engine runs made the panel look like it was still
+// choosing a whisper model, so hide it unless whisper is actually selected.
+function syncSttModelRow() {
+  sttModelRowEl.hidden = sttEngineEl.value !== 'whisper';
+}
+
 function syncVisionField() {
   const cli = state.provider === 'opencode' || state.provider === 'commandcode';
   visionModelEl.disabled = cli;
@@ -335,6 +343,8 @@ providerEl.addEventListener('change', () => {
   syncVisionField();
   syncKeyField();
 });
+
+sttEngineEl.addEventListener('change', syncSttModelRow);
 
 document.getElementById('reset').addEventListener('click', () => {
   state.hotkeys = { ...state.defaults };
@@ -406,7 +416,7 @@ document.getElementById('save').addEventListener('click', async () => {
   renderDocuments();
 
   // Populate the recogniser list from the models actually present on disk.
-  // Parakeet is a macOS/Neural Engine helper, so it is not offered elsewhere.
+  // Bark is a macOS/Neural Engine helper, so it is not offered elsewhere.
   if (!IS_MAC) {
     sttEngineEl.querySelector('option[value="parakeet"]')?.remove();
     sttEngineEl.value = 'whisper';
@@ -415,6 +425,7 @@ document.getElementById('save').addEventListener('click', async () => {
   }
   captureSystemEl.checked = loaded.transcription?.captureSystem !== false;
   captureMicEl.checked = loaded.transcription?.captureMic !== false;
+  syncSttModelRow();
   const models = loaded.transcription?.available || [];
   sttModelEl.innerHTML = models
     .map((m) => `<option value="${m.file}">${m.name.replace(/^ggml-|\.bin$/g, '')}</option>`)

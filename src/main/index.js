@@ -55,7 +55,7 @@ const docs = require('./docs');
 const { stripFiller } = require('./detection');
 // ------------------------------------------------------------------- app state
 // Two recognisers run side by side: `them` reads the system loopback and `me`
-// reads the microphone. They share one Parakeet model (see startListening).
+// reads the microphone. They share one Bark model (see startListening).
 let themVoice = null;
 let meVoice = null;
 let sharedEar = null;
@@ -895,7 +895,7 @@ async function startListening() {
     cfg.cloudyvoice.partialModelPath = config.resolvePartialModelPath();
     cfg.cloudyvoice.bin = resolveBin(cfg.cloudyvoice.bin);
 
-    // One Parakeet model, kept in memory, shared by both sources. Loading it
+    // One Bark model, kept in memory, shared by both sources. Loading it
     // twice would double memory for no gain.
     if (cfg.cloudyvoice.engine === 'parakeet') {
       const earBin = resolveEarBin();
@@ -935,7 +935,7 @@ async function startListening() {
         cfg.cloudyvoice.engine = 'whisper';
         overlaySend(
           'tanay:error',
-          'Parakeet helper is not built — using whisper for now.\nRun: npm run build:ear, then restart StackyAI.'
+          'Speech helper is not built — using whisper for now.\nRun: npm run build:ear, then restart StackyAI.'
         );
       }
     }
@@ -1052,7 +1052,7 @@ async function startListening() {
 }
 
 /**
- * Build or re-configure one recogniser. Both sources share the Parakeet model;
+ * Build or re-configure one recogniser. Both sources share the Bark model;
  * each keeps its own VAD, speech buffer and utterance counter.
  */
 function ensureVoice(speaker, baseCfg) {
@@ -1388,7 +1388,7 @@ async function runDiagnosticModes() {
     }
 
     // `electron . --listen-test` runs the whole new path: system audio ->
-    // VAD -> Parakeet -> transcript, with a generated question played into the
+    // VAD -> Bark -> transcript, with a generated question played into the
     // system output. No microphone involved.
     if (process.argv.includes('--listen-test')) {
       (async () => {

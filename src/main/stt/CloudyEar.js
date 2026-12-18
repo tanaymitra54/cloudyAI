@@ -53,7 +53,7 @@ class CloudyEar extends EventEmitter {
 
       let settled = false;
       let buffer = '';
-      let timer = setTimeout(() => fail(new Error('Parakeet model did not load in 15 minutes')), this.startTimeoutMs);
+      let timer = setTimeout(() => fail(new Error('Speech model did not load in 15 minutes')), this.startTimeoutMs);
 
       const fail = (error) => {
         if (settled) return;
@@ -138,7 +138,7 @@ class CloudyEar extends EventEmitter {
       return;
     }
     if (message.event === 'error') {
-      const text = message.error || 'Parakeet model failed to load';
+      const text = message.error || 'Speech model failed to load';
       this.emit('error', text);
       fail(new Error(text));
       return;
@@ -160,7 +160,7 @@ class CloudyEar extends EventEmitter {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error('Parakeet timed out'));
+        reject(new Error('Speech request timed out'));
       }, this.transcribeTimeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });

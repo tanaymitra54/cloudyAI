@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
 
-// Parakeet runs on the Apple Neural Engine through a Swift helper, so it is
+// Bark runs on the Apple Neural Engine through a Swift helper, so it is
 // macOS-only. Every other platform drives whisper.cpp, which is bundled with
 // the Windows installer and found on PATH elsewhere.
 const IS_MAC = process.platform === 'darwin';
@@ -74,7 +74,7 @@ const DEFAULTS = {
     threads: 4,
     beamSize: 5, // beam search on finals only
     preRollMs: 200, // audio kept before speech onset so the first word is not clipped
-    // 500 ms is the endpointing sweet spot with Parakeet: 700 ms made every
+    // 500 ms is the endpointing sweet spot with Bark: 700 ms made every
     // question feel a beat late, 250 ms split sentences at natural breaths.
     silenceMs: 500,
     minSpeechMs: 250, // "Why?" is ~300 ms; 400 ms used to drop it entirely
