@@ -1,6 +1,12 @@
 // CloudyEar — a long-lived local ASR helper for CloudyAI.
 //
-// NVIDIA Parakeet TDT 0.6B v2 (CoreML, Neural Engine) via FluidAudio.
+// Underdog Bark 3.0 Clean (CoreML, Neural Engine) via FluidAudio.
+//
+// Bark 3.0 Clean is Underdog Bark 3.0 Plus post-trained to drop fillers, false
+// starts and repeated words, which is what we want feeding the answer engine.
+// Plain Bark 3.0 Plus has no FluidAudio-compatible CoreML build (its encoder
+// ships as an .mlpackage with the decoder in Python), so Clean is the closest
+// Plus-lineage model this helper can load.
 // The process loads the model once and then answers one JSON request per line:
 //
 //   in : {"id": 1, "path": "/tmp/utterance.wav"}
@@ -58,13 +64,13 @@ struct CloudyEar {
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
                 .appendingPathComponent("FluidAudio", isDirectory: true)
                 .appendingPathComponent("Models", isDirectory: true)
-        let repoDir = modelsBase.appendingPathComponent("parakeet-tdt-0.6b-v2", isDirectory: true)
+        let repoDir = modelsBase.appendingPathComponent("bark-3.0-coreml", isDirectory: true)
 
         let manager = AsrManager()
         do {
             let models = try await AsrModels.downloadAndLoad(
                 to: repoDir,
-                version: .v2,
+                version: .bark3Clean,
                 progressHandler: { progress in
                     emit(["event": "progress", "percent": Int((progress.fractionCompleted * 100).rounded())])
                 })
@@ -75,7 +81,7 @@ struct CloudyEar {
         }
         emit(["event": "ready"])
 
-        // v2 is stateless per utterance: every request gets a fresh decoder state.
+        // Bark 3.0 is stateless per utterance: every request gets a fresh decoder state.
         func transcribe(_ path: String) async throws -> (text: String, ms: Int, audioMs: Int) {
             var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
             let started = Date()

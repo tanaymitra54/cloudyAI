@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Parakeet ASR helper (native/CloudyEar) in release mode.
+# Build the Bark ASR helper (native/CloudyEar) in release mode.
 # Output: native/CloudyEar/.build/release/CloudyEar — bundled into the app by
 # electron-builder as Contents/Resources/cloudy-ear.
 set -euo pipefail

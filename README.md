@@ -304,17 +304,26 @@ microphone ── capture renderer + AudioWorklet ─────┘            
 
 Two local engines, switchable in Settings → Transcription:
 
-| | Parakeet TDT 0.6B v2 (default) | whisper.cpp |
+| | Underdog Bark 3.0 Clean (default) | whisper.cpp |
 |---|---|---|
 | Runtime | FluidAudio + CoreML on the Neural Engine | whisper.cpp on Metal |
 | Model load | once at startup, stays in memory | ~0.33 s on every utterance |
-| Decode a 3.4 s question | ~0.11 s | ~0.52 s |
-| Disk | 452 MB, downloaded on first use | 141 MB (base.en) |
+| Decode a 3.4 s question | to be re-measured after the swap | ~0.52 s |
+| Disk | ~0.45 GB, downloaded on first use | 141 MB (base.en) |
 | Punctuation + capitals | yes | no |
 
-Parakeet TDT v2 is the English-only checkpoint: NVIDIA's highest-recall 0.6B
-model. It is the same model candyAI (the `handy` app) runs, but in CoreML rather
-than GGUF, because FluidAudio only reads CoreML.
+Bark 3.0 Clean is Underdog Bark 3.0 **Plus** post-trained to drop fillers, false
+starts and repeated words. Loyal AI reports 4.76 % average WER across the Open
+ASR Leaderboard's seven English sets for Plus, against 4.94 % for NVIDIA's
+Parakeet TDT 0.6B v3, so this is a step up from the Parakeet v2 checkpoint we
+ran before.
+
+We run Clean rather than raw Plus on purpose. Plus ships its encoder as an
+`.mlpackage` with the decoder in Python, which this helper cannot load; Clean is
+the same Plus weights in FluidAudio's `.mlmodelc` layout, encoder on the Neural
+Engine, and its filler-stripping is what we want feeding the answer engine.
+FluidAudio also exposes `.bark3` (verbatim output, keeps "um" and repeats) if you
+ever want the uncleaned transcript.
 
 `npm run build:ear` compiles the helper (`native/CloudyEar`, a Swift package).
 The first launch downloads the CoreML model to
@@ -326,9 +335,9 @@ If the helper is missing, CloudyAI falls back to whisper.cpp and says so instead
 of going silent. Force the fallback any time in Settings → Transcription →
 Engine.
 
-Measured on this M1 / 8 GB: a 3.4 s question decodes in ~110 ms with Parakeet TDT
+Measured on this M1 / 8 GB: a 3.4 s question decoded in ~110 ms with Parakeet TDT
 v2 warm, against ~520 ms for whisper.cpp base.en, which also reloads its model on
-every utterance.
+every utterance. The Bark numbers are not yet re-measured.
 
 ## Configuration
 
@@ -669,7 +678,7 @@ src/main/windows.js          overlay + capture windows, tray
 src/main/pick.js             which utterance ⌘J answers (tested in isolation)
 src/main/stt/CloudyVoice.js  VAD + utterance segmentation
 src/main/stt/CloudyEar.js    long-lived Parakeet helper client
-native/CloudyEar/            Swift package: Parakeet TDT 0.6B v2 via FluidAudio
+native/CloudyEar/            Swift package: Underdog Bark 3.0 Clean via FluidAudio
 src/main/audio/CloudyAudio.js  system-audio helper client (PCM frames)
 native/CloudyAudio/          Swift package: ScreenCaptureKit system audio only
 scripts/build-ear.sh         builds the Parakeet helper
