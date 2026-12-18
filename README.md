@@ -1,4 +1,4 @@
-# CloudyAI — local-first AI copilot
+# StackyAI — local-first AI copilot
 
 An always-on-top answer panel that stays out of screen shares, driven by
 **on-device speech-to-text** and your choice of **DeepSeek**, **opencode**, or
@@ -10,7 +10,7 @@ local or bring-your-own-key equivalents.
 
 ## What changed vs. the original
 
-| | Clause AI 1.0.19 | CloudyAI |
+| | Clause AI 1.0.19 | StackyAI |
 |---|---|---|
 | Speech to text | Deepgram streaming (cloud, server-issued key) | **CloudyVoice** — Parakeet 0.6B on the Neural Engine (whisper.cpp fallback), fully on-device |
 | Answers | Google Gemini 3.x (cloud, server-issued key) | **DeepSeek / Command Code API** (your key), or `opencode` / `commandcode` CLI |
@@ -39,9 +39,9 @@ Either way you need a DeepSeek or Command Code API key, or an `opencode` /
 
 ### Windows
 
-Download `CloudyAI-<version>-Setup.exe` from
+Download `StackyAI-<version>-Setup.exe` from
 [Releases](https://github.com/tanaymitra54/cloudyAI/releases) and run it.
-`CloudyAI-<version>-Portable.exe` runs without installing anything.
+`StackyAI-<version>-Portable.exe` runs without installing anything.
 
 The installer is per-user by default, so it needs no administrator rights. It
 adds a Start-menu entry, a desktop shortcut, and a tray icon. Windows SmartScreen
@@ -63,7 +63,7 @@ To build it yourself on Windows, or to build on any machine:
 npm ci
 npm run build:whisper:win      # vendor/whisper/whisper-cli.exe (needs CMake + MSVC)
 node scripts/get-model.js base --out vendor/models
-npm run dist:win               # dist/CloudyAI-<version>-Setup.exe + Portable.exe
+npm run dist:win               # dist/StackyAI-<version>-Setup.exe + Portable.exe
 ```
 
 The GitHub Action `.github/workflows/windows-release.yml` does exactly this on
@@ -79,32 +79,32 @@ npm run get-model             # ggml-base.en.bin (~142 MB)
 npm start
 ```
 
-Grant **Screen & System Audio Recording** access to CloudyAI when macOS asks
+Grant **Screen & System Audio Recording** access to StackyAI when macOS asks
 (System Settings → Privacy & Security → Screen & System Audio Recording). The
 system-audio helper fails closed if it is denied; it never falls back to the
 microphone. macOS may ask for a relaunch after the grant.
 
-**Already installed on this Mac:** `/Applications/CloudyAI.app`
+**Already installed on this Mac:** `/Applications/StackyAI.app`
 Launch it from Finder or Spotlight. It is ad-hoc signed (not notarized), so the
 first launch may need right-click → Open. Mic permission is requested once.
 
 To rebuild after changing code:
 
 ```bash
-npm run dist -- --dir                 # dist/mac-arm64/CloudyAI.app
-ditto dist/mac-arm64/CloudyAI.app /Applications/CloudyAI.app
+npm run dist -- --dir                 # dist/mac-arm64/StackyAI.app
+ditto dist/mac-arm64/StackyAI.app /Applications/StackyAI.app
 ```
 
 Packaging signs the bundle itself. `scripts/after-pack.js` runs
 `scripts/sign-app.sh` after pack: it signs the Electron frameworks, then the two
 Swift helpers (`cloudy-audio`, `cloudy-ear`), then the bundle as one identity
-with `com.cloudy.ai`. Set `SIGN_IDENTITY` (or install a Developer ID
+with `com.stacky.ai`. Set `SIGN_IDENTITY` (or install a Developer ID
 Application certificate in the keychain) to sign for real; with no certificate
 it falls back to ad-hoc, which still produces a valid, sealed bundle.
 
 That single identity matters for TCC. If the helpers stay unsigned, macOS
 records their screen-capture request against the raw executable path and System
-Settings shows a second, generic-icon **CloudyAI** row in Screen & System Audio
+Settings shows a second, generic-icon **StackyAI** row in Screen & System Audio
 Recording. After a rebuild the old row can be deleted with the **−** button.
 
 ## Settings
@@ -254,7 +254,7 @@ elevated window, so it fails in exactly the environment where you want it.
 
 ## Manual-only answering
 
-CloudyAI **listens to the call and answers only when you press ⌘J**. There is no
+StackyAI **listens to the call and answers only when you press ⌘J**. There is no
 auto-answer mode: nothing is ever sent to a model without a keypress. Both the
 call output (the other participant) and your own microphone are transcribed, and
 each line is labelled in the conversation pane.
@@ -331,7 +331,7 @@ The first launch downloads the CoreML model to
 speech model…” while that happens. After that the model stays warm and each
 utterance is one line over stdin to a long-lived process.
 
-If the helper is missing, CloudyAI falls back to whisper.cpp and says so instead
+If the helper is missing, StackyAI falls back to whisper.cpp and says so instead
 of going silent. Force the fallback any time in Settings → Transcription →
 Engine.
 
@@ -341,7 +341,7 @@ every utterance. The Bark numbers are not yet re-measured.
 
 ## Configuration
 
-`~/Library/Application Support/CloudyAI/config.json`
+`~/Library/Application Support/StackyAI/config.json`
 
 ```jsonc
 {
@@ -532,7 +532,7 @@ The panel is not only a listener:
   preview above the composer. Capture as many as you need (up to 5); click a
   thumbnail for a full-size look, `×` to drop one. Nothing is sent until you
   press `↵` / Send — the batch goes out with whatever text is in the box.
-  If the box is empty, CloudyAI reads the screenshots and answers the most
+  If the box is empty, StackyAI reads the screenshots and answers the most
   useful thing in them.
 - The answer starts with **On screen:** (one line saying what is visible), then
   works from the image. If the screen has no explicit question, it describes
@@ -657,7 +657,7 @@ is ad-hoc signed, so macOS asks again after every rebuild.
   denied, capture fails closed with an instruction — it never silently falls
   back to the microphone.
 - **A rebuild needs the permission granted again** (ad-hoc signing has no stable
-  team identity). Delete the old CloudyAI row with **−** if a stale, generic-icon
+  team identity). Delete the old StackyAI row with **−** if a stale, generic-icon
   row is left behind, then grant the new prompt once.
 - **Both sources are on by default.** The system loopback transcribes the other
   participant; the microphone transcribes you. Each can be turned off in
@@ -694,6 +694,6 @@ scripts/get-model.js         cross-platform GGML model download
 
 ## Legal note
 
-Clause AI is GPL-3.0. CloudyAI is an independent implementation: the shipped
+Clause AI is GPL-3.0. StackyAI is an independent implementation: the shipped
 bundle was inspected to learn the overlay/audio/UX approach, and no source text
 or prompt wording was copied. The prompt profiles here were written fresh.

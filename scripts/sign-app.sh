@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Sign a packaged CloudyAI.app as ONE code identity.
+# Sign a packaged StackyAI.app as ONE code identity.
 #
-# Why this exists: CloudyAI hands screen capture to the bundled Swift helpers
+# Why this exists: StackyAI hands screen capture to the bundled Swift helpers
 # (Contents/Resources/cloudy-audio, cloudy-ear). macOS only attributes a
 # helper's TCC request to the app when the helper is signed with the app's
 # identity. Left unsigned, macOS records the grant against the raw executable
-# path, which shows up in System Settings as a second "CloudyAI" row with a
+# path, which shows up in System Settings as a second "StackyAI" row with a
 # generic exec icon — and a new row every rebuild.
 #
 # Signing order matters: nested code first, the bundle seal last.
@@ -15,7 +15,7 @@
 # identity still changes per build; a Developer ID is the durable fix.
 set -euo pipefail
 
-APP="${1:?usage: sign-app.sh /path/to/CloudyAI.app}"
+APP="${1:?usage: sign-app.sh /path/to/StackyAI.app}"
 [ -d "$APP" ] || { echo "sign-app: not an app bundle: $APP" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,11 +25,11 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
   ID="$SIGN_IDENTITY"
 elif security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
   ID="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
-elif security find-identity -v -p codesigning 2>/dev/null | grep -q "CloudyAI Local Signing"; then
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q "StackyAI Local Signing"; then
   # Local self-signed certificate: its designated requirement is the
   # certificate hash, not the per-build cdhash, so TCC keeps one row across
   # rebuilds instead of treating each build as a new app.
-  ID="CloudyAI Local Signing"
+  ID="StackyAI Local Signing"
 else
   ID="-"
 fi
@@ -41,7 +41,7 @@ RESOURCES="$APP/Contents/Resources"
 # Hardened runtime only makes sense with a real developer certificate; with a
 # local or ad-hoc signature it adds launch risk with no Gatekeeper benefit.
 SIGN_ARGS=(--force --sign "$ID")
-if [ "$ID" = "-" ] || [ "$ID" = "CloudyAI Local Signing" ]; then
+if [ "$ID" = "-" ] || [ "$ID" = "StackyAI Local Signing" ]; then
   echo "sign-app: local identity '$ID' (no hardened runtime)"
 else
   echo "sign-app: identity '$ID'"

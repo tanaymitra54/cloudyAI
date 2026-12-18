@@ -1,6 +1,6 @@
 'use strict';
 
-// Prompt profiles for CloudyAI.
+// Prompt profiles for StackyAI.
 //
 // Design note: the structure below (answer-first, scannable bullets, STAR for
 // behavioural questions, brute-force-then-optimal for coding, vertical mermaid
@@ -106,7 +106,7 @@ Code answers:
  * clearly shows something. The overlay is excluded from the capture, so the
  * image is only what is behind the panel.
  */
-const SCREENSHOT_RULES = `You are looking at a screenshot of the user's screen, taken just now. The CloudyAI panel is excluded from the image, so everything visible is the user's real screen.
+const SCREENSHOT_RULES = `You are looking at a screenshot of the user's screen, taken just now. The StackyAI panel is excluded from the image, so everything visible is the user's real screen.
 
 Rules for reading the screen:
 - The image is the source of truth. Answer only from what is visible; never invent text, numbers, files or UI that are not in it.

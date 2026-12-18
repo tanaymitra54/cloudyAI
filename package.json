@@ -1,6 +1,6 @@
 {
-  "name": "cloudyai",
-  "productName": "CloudyAI",
+  "name": "stackyai",
+  "productName": "StackyAI",
   "version": "0.2.5",
   "description": "Local-first AI copilot: on-device speech-to-text (CloudyVoice) + DeepSeek / opencode / commandcode answers in an overlay excluded from screen capture.",
   "main": "src/main/index.js",
@@ -28,8 +28,8 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.cloudy.ai",
-    "productName": "CloudyAI",
+    "appId": "com.stacky.ai",
+    "productName": "StackyAI",
     "files": [
       "src/**/*",
       "node_modules/**/*",
@@ -54,8 +54,8 @@
         }
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "CloudyAI listens to the meeting audio so it can transcribe it on-device with CloudyVoice.",
-        "NSScreenCaptureUsageDescription": "CloudyAI needs screen access to capture system audio from calls.",
+        "NSMicrophoneUsageDescription": "StackyAI listens to the meeting audio so it can transcribe it on-device with CloudyVoice.",
+        "NSScreenCaptureUsageDescription": "StackyAI needs screen access to capture system audio from calls.",
         "LSUIElement": true
       }
     },
@@ -88,8 +88,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "CloudyAI",
-      "uninstallDisplayName": "CloudyAI",
+      "shortcutName": "StackyAI",
+      "uninstallDisplayName": "StackyAI",
       "deleteAppDataOnUninstall": false,
       "artifactName": "${productName}-${version}-Setup.${ext}"
     },

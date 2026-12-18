@@ -49,10 +49,10 @@ const DEFAULTS = {
     timeoutMs: 90000,
   },
   cloudyvoice: {
-    // 'parakeet': NVIDIA Parakeet TDT 0.6B v2 through FluidAudio. English only,
-    // highest recall. Runs on the Neural Engine, keeps the model in memory, and
-    // decodes a 3.4 s question in ~110 ms (vs ~520 ms for whisper base.en, which
-    // also reloads the model every time). First use downloads ~464 MB once.
+    // 'parakeet': the on-device CoreML helper (Underdog Bark 3.0 Clean through
+    // FluidAudio). English only, encoder on the Neural Engine, model stays in
+    // memory. Bark 3.0 Clean is Bark 3.0 Plus post-trained to drop fillers,
+    // false starts and repeated words. First use downloads ~0.45 GB once.
     // 'whisper': the previous whisper.cpp CLI path. On Windows this is the
     // only engine and its binary ships inside the installer.
     engine: IS_MAC ? 'parakeet' : 'whisper',

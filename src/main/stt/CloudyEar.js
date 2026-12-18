@@ -31,7 +31,7 @@ class CloudyEar extends EventEmitter {
 
   check() {
     if (!this.bin || !fs.existsSync(this.bin)) {
-      return 'Parakeet helper not found. Run: npm run build:ear (then restart CloudyAI).';
+      return 'Parakeet helper not found. Run: npm run build:ear (then restart StackyAI).';
     }
     return null;
   }

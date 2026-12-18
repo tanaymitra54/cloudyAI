@@ -72,7 +72,7 @@ async function start() {
     const message =
       err.name === 'NotAllowedError'
         ? /Mac/i.test(navigator.userAgent)
-          ? 'Permission denied. Enable CloudyAI in System Settings → Privacy & Security → Microphone.'
+          ? 'Permission denied. Enable StackyAI in System Settings → Privacy & Security → Microphone.'
           : 'Permission denied. Open Settings → Privacy → Microphone and let desktop apps use the microphone.'
         : `${err.name}: ${err.message || err}`;
     throw new Error(message);

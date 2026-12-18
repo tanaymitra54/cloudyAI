@@ -46,7 +46,7 @@ function cleanup(text) {
  *
  * Events: 'partial' (text), 'final' (text, meta), 'status', 'error'
  *
- * One instance watches one audio source. CloudyAI runs two side by side: the
+ * One instance watches one audio source. StackyAI runs two side by side: the
  * system loopback ("them") and the microphone ("me"). Each instance keeps its
  * own VAD so the two conversations never get spliced into one sentence, and
  * every event carries `speaker` so the overlay can lay the transcript out like
@@ -138,7 +138,7 @@ class CloudyVoice extends EventEmitter {
     if (!fs.existsSync(this.cfg.bin)) {
       return process.platform === 'darwin'
         ? `whisper.cpp CLI not found at "${this.cfg.bin}". Run: brew install whisper-cpp`
-        : `whisper.cpp CLI not found at "${this.cfg.bin}". Reinstall CloudyAI, or set cloudyvoice.bin in config.json to whisper-cli.exe.`;
+        : `whisper.cpp CLI not found at "${this.cfg.bin}". Reinstall StackyAI, or set cloudyvoice.bin in config.json to whisper-cli.exe.`;
     }
     if (!fs.existsSync(this.modelPath)) {
       return process.platform === 'darwin'

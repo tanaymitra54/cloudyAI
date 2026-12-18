@@ -105,7 +105,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cloudyai-windows-x64
+          name: stackyai-windows-x64
           if-no-files-found: error
           path: |
             dist/*.exe

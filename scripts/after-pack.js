@@ -3,7 +3,7 @@
 // electron-builder does not sign loose binaries in Contents/Resources, and it
 // signs nothing at all on a machine without a Developer ID. That leaves the
 // app bundle unsigned, which makes macOS record the Swift helpers' screen
-// capture request as a separate "CloudyAI" row (generic exec icon) in
+// capture request as a separate "StackyAI" row (generic exec icon) in
 // System Settings → Privacy & Security → Screen & System Audio Recording.
 //
 // scripts/sign-app.sh signs the helpers and then the bundle as one identity.

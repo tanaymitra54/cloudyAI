@@ -27,7 +27,7 @@ class CloudyAudio extends EventEmitter {
 
   check() {
     if (!this.bin || !fs.existsSync(this.bin)) {
-      return 'System audio helper not found. Run: npm run build:audio (then restart CloudyAI).';
+      return 'System audio helper not found. Run: npm run build:audio (then restart StackyAI).';
     }
     return null;
   }

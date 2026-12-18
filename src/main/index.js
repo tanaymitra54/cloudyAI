@@ -30,6 +30,9 @@ function loadEnv() {
   }
 }
 
+// Carry settings across the rename before anything reads them.
+require('./migrate').migrateLegacyUserData();
+
 loadEnv();
 
 const config = require('./config');
@@ -43,88 +46,10 @@ const { MouseClicks } = require('./mouse/MouseClicks');
 const { TopmostGuard } = require('./mouse/TopmostGuard');
 const { AnswerEngine } = require('./llm');
 const { pickQuestion, shouldSkipAnswer, conversationFor } = require('./pick');
+
+const binaries = require('./binaries');
+const { resolveBin, resolveEarBin, resolveAudioBin, resolveMouseBin } = binaries;
 const docs = require('./docs');
-
-// ------------------------------------------------------------- resolve binaries
-function defaultBinDirs() {
-  if (IS_WIN) {
-    return [
-      process.resourcesPath ? path.join(process.resourcesPath, 'whisper') : '',
-      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'whisper.cpp') : '',
-      'C:\\Program Files\\whisper.cpp',
-    ].filter(Boolean);
-  }
-  if (IS_MAC) return ['/opt/homebrew/bin', '/usr/local/bin'];
-  return ['/usr/local/bin', '/usr/bin'];
-}
-
-function resolveBin(bin, knownDirs = defaultBinDirs()) {
-  if (!bin) return bin;
-  if (path.isAbsolute(bin)) return bin;
-  // On Windows the executable carries .exe even though the config says
-  // "whisper-cli"; try the suffixed name first, then the bare one.
-  const names = IS_WIN && !path.extname(bin) ? [`${bin}.exe`, bin] : [bin];
-  for (const dir of knownDirs) {
-    for (const name of names) {
-      const candidate = path.join(dir, name);
-      if (fs.existsSync(candidate)) return candidate;
-    }
-  }
-  return bin; // let the OS resolve it on PATH
-}
-
-/**
- * Where the Parakeet helper lives: an explicit config path, the copy
- * electron-builder puts in Contents/Resources, or the SwiftPM build in dev.
- */
-function resolveEarBin() {
-  const cfg = config.load().cloudyvoice;
-  if (cfg.parakeetBin && fs.existsSync(cfg.parakeetBin)) return cfg.parakeetBin;
-
-  if (process.resourcesPath) {
-    const bundled = path.join(process.resourcesPath, 'cloudy-ear');
-    if (fs.existsSync(bundled)) return bundled;
-  }
-
-  const dev = path.join(app.getAppPath(), 'native', 'CloudyEar', '.build', 'release', 'CloudyEar');
-  if (fs.existsSync(dev)) return dev;
-  return '';
-}
-
-/** Where the system-audio helper lives (bundled copy or the SwiftPM build). */
-function resolveAudioBin() {
-  const cfg = config.load().cloudyvoice;
-  if (cfg.audioBin && fs.existsSync(cfg.audioBin)) return cfg.audioBin;
-
-  if (process.resourcesPath) {
-    const bundled = path.join(process.resourcesPath, 'cloudy-audio');
-    if (fs.existsSync(bundled)) return bundled;
-  }
-
-  const dev = path.join(app.getAppPath(), 'native', 'CloudyAudio', '.build', 'release', 'CloudyAudio');
-  if (fs.existsSync(dev)) return dev;
-  return '';
-}
-
-/**
- * Where the global mouse-click helper lives. Windows only: it installs a
- * low-level mouse hook so three clicks anywhere can be recognised without a
- * keyboard shortcut.
- */
-function resolveMouseBin() {
-  if (!IS_WIN) return '';
-  const cfg = config.load().overlay?.mouseTrigger || {};
-  if (cfg.bin && fs.existsSync(cfg.bin)) return cfg.bin;
-
-  if (process.resourcesPath) {
-    const bundled = path.join(process.resourcesPath, 'mouse', 'CloudyMouse.exe');
-    if (fs.existsSync(bundled)) return bundled;
-  }
-
-  const dev = path.join(app.getAppPath(), 'vendor', 'mouse', 'CloudyMouse.exe');
-  if (fs.existsSync(dev)) return dev;
-  return '';
-}
 
 // ------------------------------------------------------------ question detection
 const { stripFiller } = require('./detection');
@@ -471,7 +396,7 @@ function askTyped(text, { images = null } = {}) {
 async function captureScreen() {
   if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
     throw new Error(
-      'Screen Recording is off for CloudyAI.\nSystem Settings → Privacy & Security → Screen Recording → enable CloudyAI, then try again.'
+      'Screen Recording is off for StackyAI.\nSystem Settings → Privacy & Security → Screen Recording → enable StackyAI, then try again.'
     );
   }
 
@@ -490,7 +415,7 @@ async function captureScreen() {
   if (!source || source.thumbnail.isEmpty()) {
     throw new Error(
       IS_MAC
-        ? 'Could not read the screen.\nGrant Screen Recording to CloudyAI in System Settings → Privacy & Security.'
+        ? 'Could not read the screen.\nGrant Screen Recording to StackyAI in System Settings → Privacy & Security.'
         : 'Could not read the screen.\nClose any app that may be blocking screen capture and try again.'
     );
   }
@@ -989,7 +914,7 @@ async function startListening() {
         cfg.cloudyvoice.engine = 'whisper';
         overlaySend(
           'tanay:error',
-          'Parakeet helper is not built — using whisper for now.\nRun: npm run build:ear, then restart CloudyAI.'
+          'Parakeet helper is not built — using whisper for now.\nRun: npm run build:ear, then restart StackyAI.'
         );
       }
     }
@@ -1016,7 +941,7 @@ async function startListening() {
         if (!audioBin) {
           overlaySend(
             'tanay:error',
-            'System audio helper is not built.\nRun: npm run build:audio, then restart CloudyAI.'
+            'System audio helper is not built.\nRun: npm run build:audio, then restart StackyAI.'
           );
         } else {
           cfg.cloudyvoice.audioBin = audioBin;
@@ -1031,7 +956,7 @@ async function startListening() {
                 overlaySend(
                   'tanay:error',
                   info.fatal
-                    ? `Screen & System Audio Recording is off for CloudyAI.\nSystem Settings → Privacy & Security → Screen & System Audio Recording → enable CloudyAI, then press ${hotkeyLabel('toggleListening')} (or relaunch).`
+                    ? `Screen & System Audio Recording is off for StackyAI.\nSystem Settings → Privacy & Security → Screen & System Audio Recording → enable StackyAI, then press ${hotkeyLabel('toggleListening')} (or relaunch).`
                     : message
                 );
                 if (info.fatal) {
@@ -1067,11 +992,11 @@ async function startListening() {
         overlaySend(
           'tanay:error',
           IS_MAC
-            ? 'Microphone is off for CloudyAI, so your own voice will not be transcribed.\n' +
-                `System Settings → Privacy & Security → Microphone → enable CloudyAI, then press ${hotkeyLabel('toggleListening')}.\n` +
+            ? 'Microphone is off for StackyAI, so your own voice will not be transcribed.\n' +
+                `System Settings → Privacy & Security → Microphone → enable StackyAI, then press ${hotkeyLabel('toggleListening')}.\n` +
                 'The other participant is still being recorded.'
             : 'Microphone access was refused, so your own voice will not be transcribed.\n' +
-                'Settings → Privacy → Microphone → let desktop apps use the microphone, then restart CloudyAI.\n' +
+                'Settings → Privacy → Microphone → let desktop apps use the microphone, then restart StackyAI.\n' +
                 'The other participant is still being recorded.'
         );
         watchMicrophonePermission();
@@ -1091,7 +1016,7 @@ async function startListening() {
       overlaySend(
         'tanay:error',
         IS_MAC
-          ? 'No audio source started.\nEnable System & Screen Audio Recording and the Microphone for CloudyAI in System Settings → Privacy & Security.'
+          ? 'No audio source started.\nEnable System & Screen Audio Recording and the Microphone for StackyAI in System Settings → Privacy & Security.'
           : 'No audio source started.\nCheck that the microphone is plugged in and allowed, and that the speech model is installed (Settings → Transcription).'
       );
       return;

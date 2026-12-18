@@ -34,7 +34,7 @@ const url = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${file}`;
 function download(target, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
     https
-      .get(target, { headers: { 'User-Agent': 'CloudyAI-model-fetch' } }, (res) => {
+      .get(target, { headers: { 'User-Agent': 'StackyAI-model-fetch' } }, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           res.resume();
           if (redirectsLeft <= 0) return reject(new Error('too many redirects'));

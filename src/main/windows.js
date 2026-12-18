@@ -222,7 +222,7 @@ function createSettings() {
     width: 560,
     height: 780,
     minHeight: 400,
-    title: 'CloudyAI settings',
+    title: 'StackyAI settings',
     resizable: true,
     minimizable: true,
     maximizable: false,
@@ -316,7 +316,7 @@ function trayIcon() {
 function buildTray({ onToggle, onListen, onProvider, onQuit, isListening, provider }) {
   if (tray) return tray;
   tray = new Tray(trayIcon());
-  tray.setToolTip('CloudyAI');
+  tray.setToolTip('StackyAI');
   // A left click toggles the panel. This is a mouse path to the app that no
   // keyboard hook can see, so it keeps working in environments that swallow
   // global hotkeys.
@@ -414,7 +414,7 @@ function refreshTray({
         })),
       },
       { type: 'separator' },
-      { label: 'Quit CloudyAI', click: onQuit },
+      { label: 'Quit StackyAI', click: onQuit },
     ])
   );
 }
