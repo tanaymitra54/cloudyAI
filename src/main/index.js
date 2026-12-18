@@ -1206,6 +1206,41 @@ if (!gotLock) {
     registerIpcHandlers();
     engine.warm();
 
+    await runDiagnosticModes();
+    const cfg = config.load();
+    applyHotkeys();
+    applyCornerTrigger();
+    applyMouseTrigger();
+    watchConfig();
+
+    if (cfg.autoStart !== false && !process.env.CLOUDY_NO_AUTOSTART) startListening();
+
+
+    pushMeta();
+  });
+}
+
+app.on('window-all-closed', () => {
+  // Subscribing at all stops Electron's default quit; a tray app keeps running.
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  mouseWatcher?.stop();
+  topmostGuard?.stop();
+  windows.stopCornerTrigger();
+  stopListening();
+  shutdownVoices();
+});
+
+app.on('before-quit', () => stopListening());
+
+// ---------------------------------------------------------------- diagnostics
+// Every `--flag` mode lives here: one-shot probes that boot the real app, poke
+// one subsystem, print a JSON line and quit. They run inside whenReady before
+// normal startup, so they share the same module-scope state as the live app.
+// Adding a probe means adding a block below, not touching app bootstrap.
+async function runDiagnosticModes() {
     // `electron . --settings-test` checks the settings window reflects stored
     // credentials and models without exposing the key itself.
     if (process.argv.includes('--settings-test')) {
@@ -1643,44 +1678,6 @@ if (!gotLock) {
       })();
     }
 
-    // `electron . --settings-test` checks the session-context controls exist and
-    // the document bridge is wired, without opening a file dialog.
-    if (process.argv.includes('--settings-test')) {
-      (async () => {
-        const win = windows.createSettings();
-        if (win.webContents.isLoading()) {
-          await new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
-        }
-        await new Promise((r) => setTimeout(r, 300));
-
-        const dom = await win.webContents.executeJavaScript(`({
-          sessionPrompt: Boolean(document.getElementById('sessionPrompt')),
-          jdText: Boolean(document.getElementById('jdText')),
-          resumePick: Boolean(document.getElementById('resumePick')),
-          jdPick: Boolean(document.getElementById('jdPick')),
-          bridge: typeof window.tanaySettings.pickDocument === 'function'
-            && typeof window.tanaySettings.clearDocument === 'function',
-          promptValue: document.getElementById('sessionPrompt') ? document.getElementById('sessionPrompt').value : '',
-          jdHidden: document.getElementById('jdText') ? document.getElementById('jdText').hidden : null
-        })`);
-        console.log('[settings-test] dom', JSON.stringify(dom));
-
-        const cfg = config.load();
-        console.log(
-          '[settings-test] context',
-          JSON.stringify({
-            sessionPromptChars: (cfg.sessionPrompt || '').length,
-            resume: cfg.resumePath ? path.basename(cfg.resumePath) : '',
-            jobDescriptionFile: cfg.jobDescriptionPath ? path.basename(cfg.jobDescriptionPath) : '',
-            jobDescriptionPastedChars: (cfg.jobDescription || '').length,
-            resumeTextChars: resumeText.length,
-            jobDescriptionTextChars: jobDescriptionText.length,
-          })
-        );
-
-        app.quit();
-      })();
-    }
 
     // `electron . --mic-test` reports the real permission state and the exact
     // getUserMedia error, instead of guessing from the overlay message.
@@ -1823,30 +1820,4 @@ if (!gotLock) {
       }, 4500);
     }
 
-    const cfg = config.load();
-    applyHotkeys();
-    applyCornerTrigger();
-    applyMouseTrigger();
-    watchConfig();
-
-    if (cfg.autoStart !== false && !process.env.CLOUDY_NO_AUTOSTART) startListening();
-
-
-    pushMeta();
-  });
 }
-
-app.on('window-all-closed', () => {
-  // Subscribing at all stops Electron's default quit; a tray app keeps running.
-});
-
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
-  mouseWatcher?.stop();
-  topmostGuard?.stop();
-  windows.stopCornerTrigger();
-  stopListening();
-  shutdownVoices();
-});
-
-app.on('before-quit', () => stopListening());
