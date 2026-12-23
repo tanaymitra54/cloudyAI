@@ -8,12 +8,18 @@ const compat = require('./openai-compat');
 // never offers a model this client cannot call.
 const DEFAULT_BASE_URL = 'https://api.commandcode.ai/provider/v1';
 
+// Flash models are picked for speed, yet they think before the first word by
+// default. "off" is Command Code's value for models that can skip it.
+const SKIP_THINKING = /flash/i;
+
 function complete({ cfg, system, user, images, signal, onDelta, maxTokens }) {
+  const model = cfg.model || 'deepseek/deepseek-v4.1-flash-ultrafast';
   return compat.complete({
     cfg: {
       apiKey: cfg.apiKey,
       baseUrl: cfg.baseUrl || DEFAULT_BASE_URL,
-      model: cfg.model || 'deepseek/deepseek-v4.1-flash-ultrafast',
+      model,
+      skipThinking: SKIP_THINKING.test(model),
       label: 'Command Code',
       envName: 'COMMANDCODE_API_KEY',
     },

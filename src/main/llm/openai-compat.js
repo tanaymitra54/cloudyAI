@@ -13,6 +13,9 @@ function endpoint(cfg) {
   return `${base}/chat/completions`;
 }
 
+// Models that answered "reasoning_effort: off" with a 400; not asked again.
+const cannotSkipThinking = new Set();
+
 /** One request. Returns { text, finish } where finish is the provider's reason. */
 async function once({ cfg, messages, signal, onDelta, maxTokens }) {
   if (!cfg.apiKey) {
@@ -39,7 +42,7 @@ async function once({ cfg, messages, signal, onDelta, maxTokens }) {
   let finish = null;
 
   try {
-    const res = await fetch(endpoint(cfg), {
+    const send = (skipThinking) => fetch(endpoint(cfg), {
       method: 'POST',
       signal: combined,
       headers: {
@@ -53,11 +56,20 @@ async function once({ cfg, messages, signal, onDelta, maxTokens }) {
         temperature: 0.3,
         max_tokens: maxTokens,
         messages,
+        ...(skipThinking ? { reasoning_effort: 'off' } : {}),
       }),
     });
 
+    const skipThinking = Boolean(cfg.skipThinking) && !cannotSkipThinking.has(cfg.model);
+    let res = await send(skipThinking);
+    let body = res.ok ? '' : await res.text().catch(() => '');
+    if (res.status === 400 && skipThinking && /reasoning_effort/.test(body)) {
+      cannotSkipThinking.add(cfg.model);
+      res = await send(false);
+      body = res.ok ? '' : await res.text().catch(() => '');
+    }
+
     if (!res.ok || !res.body) {
-      const body = await res.text().catch(() => '');
       throw new Error(`${cfg.label || 'API'} ${res.status}: ${body.slice(0, 300)}`);
     }
 

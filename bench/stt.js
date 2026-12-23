@@ -42,7 +42,7 @@ const { pickQuestion } = require(path.join(SRC, 'src/main/pick'));
 const { DEFAULTS, resolveModelPath } = require(path.join(SRC, 'src/main/config'));
 const speechModels = require(path.join(SRC, 'src/main/stt/models'));
 const gateFile = path.join(SRC, 'src/main/audio/EchoGate.js');
-const EchoGate = fs.existsSync(gateFile) ? require(gateFile).EchoGate : null;
+const { EchoGate = null, isEchoOf = null } = fs.existsSync(gateFile) ? require(gateFile) : {};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -86,6 +86,13 @@ const overlapMs = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
 async function runScenario(fx, voiceCfg, shared) {
   const sides = {};
   const gate = EchoGate ? new EchoGate() : null;
+  // As src/main/index.js does: committed lines plus the one still being spoken.
+  const heardFromThem = () => {
+    const { v, finals } = sides.them;
+    const lines = finals.map((f) => ({ text: f.text, start: f.start + t0, end: f.end + t0 }));
+    const live = v.inFlight?.();
+    return live ? [...lines, live] : lines;
+  };
   let t0 = 0;
   const now = () => Date.now() - t0;
   let lastPick = {};
@@ -97,8 +104,7 @@ async function runScenario(fx, voiceCfg, shared) {
     v.on('dropped', () => (side.dropped += 1));
     v.on('partial', (text) => side.captions.push({ at: now(), text }));
     v.on('final', (text, meta) => {
-      if (gate && gate.isEchoText && speaker === 'me' && gate.isEchoText(text, meta)) return;
-      if (gate && gate.noteText && speaker === 'them') gate.noteText(text, meta);
+      if (isEchoOf && speaker === 'me' && isEchoOf({ text, start: meta.speechStartAt, end: meta.speechEndAt }, heardFromThem())) return;
       side.finals.push({ at: now(), text, start: meta.speechStartAt - t0, end: meta.speechEndAt - t0, decodeMs: meta.decodeMs });
       side.turns.push({ role: 'user', source: 'voice', text, at: meta.speechEndAt, utteranceId: meta.utteranceId, speaker });
     });

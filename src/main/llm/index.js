@@ -23,6 +23,8 @@ function resolveVisionModel(cfg) {
   return explicit || VISION_MODELS[cfg.provider] || '';
 }
 
+const PRECONNECT_EVERY_MS = 20000;
+
 class AnswerEngine {
   constructor({ onDelta, onDone, onError }) {
     this.onDelta = onDelta;
@@ -30,6 +32,7 @@ class AnswerEngine {
     this.onError = onError;
     this.controller = null;
     this.seq = 0;
+    this.contactAt = 0; // last time the provider was contacted
   }
 
   cancel() {
@@ -60,6 +63,21 @@ class AnswerEngine {
     run().catch(() => {});
   }
 
+  /**
+   * Reopen the provider connection while someone is still speaking. After a
+   * quiet minute the first request took about 0.4 s longer than a warm one.
+   * Only the model list is requested: nothing from the call is sent.
+   */
+  preconnect() {
+    const cfg = config.load();
+    const section = { 'opencode-go': cfg.opencodeGo, 'commandcode-api': cfg.commandCodeApi, deepseek: cfg.deepseek }[cfg.provider];
+    if (!section?.apiKey || !section.baseUrl || Date.now() - this.contactAt < PRECONNECT_EVERY_MS) return;
+    this.contactAt = Date.now();
+    fetch(`${section.baseUrl.replace(/\/+$/, '')}/models`, { headers: { Authorization: `Bearer ${section.apiKey}` } })
+      .then((res) => res.arrayBuffer()) // drain it, or the connection cannot be reused
+      .catch(() => {});
+  }
+
   callProvider(provider, modelOverride, { system, user, images, signal, onDelta }) {
     const cfg = config.load();
     if (provider === 'deepseek') {
@@ -87,6 +105,7 @@ class AnswerEngine {
     const seq = this.seq + 1;
     this.cancel();
     this.seq = seq;
+    this.contactAt = Date.now();
 
     // A screenshot only means something to a model that can see. Text-only
     // models answer from the prompt alone and invent screen content, so route
@@ -131,16 +150,24 @@ class AnswerEngine {
       hedge.enabled &&
       (cfg.provider === 'opencode-go' || cfg.provider === 'commandcode-api' || cfg.provider === 'deepseek');
 
-    const jobs = [attempt(cfg.provider, visionModel || null)];
+    const primary = attempt(cfg.provider, visionModel || null);
+    const jobs = [primary];
     if (useHedge) {
       // Only fire the backup if the primary is slow to start, so the common case
       // costs one request rather than two.
       jobs.push(
         new Promise((resolve) => {
-          setTimeout(() => {
+          let decided = false;
+          const decide = () => {
+            if (decided) return;
+            decided = true;
+            clearTimeout(timer);
             if (winner || seq !== this.seq) return resolve({ skipped: true });
             resolve(attempt(cfg.provider, hedge.model));
-          }, hedge.delayMs ?? 700);
+          };
+          const timer = setTimeout(decide, hedge.delayMs ?? 700);
+          // A failed primary will not get any faster: do not sit out the delay.
+          primary.then((r) => r.error && decide());
         })
       );
     }

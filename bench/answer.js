@@ -94,6 +94,7 @@ function check(item, text) {
   const fences = (text.match(/```/g) || []).length;
   if (item.code && !/```cpp[\s\S]+```/.test(text)) problems.push('no complete cpp block');
   if (item.code && fences > 2) problems.push('several code blocks');
+  if (item.code && fences === 2 && text.split('```')[2].trim()) problems.push('text after code');
   if (!item.code && fences) problems.push('unasked code');
   return { problems, words: count };
 }
