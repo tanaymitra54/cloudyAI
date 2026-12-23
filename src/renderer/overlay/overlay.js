@@ -1,36 +1,40 @@
 'use strict';
 
 const IS_MAC = window.tanay.platform === 'darwin';
+// Only macOS blurs what is behind the window, so elsewhere the panel is opaque.
+document.documentElement.classList.toggle('solid', !IS_MAC);
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 
-const statusEl = document.getElementById('status');
-const dot = document.getElementById('dot');
-const listenBtn = document.getElementById('listen');
-const askLineEl = document.getElementById('askLine');
-const askDotEl = document.getElementById('askDot');
-const askWhoEl = document.getElementById('askWho');
-const askTextEl = document.getElementById('askText');
-const moreBtn = document.getElementById('more');
-const latestBtn = document.getElementById('latest');
-const talkEmptyEl = document.getElementById('talkEmpty');
-const noticeEl = document.getElementById('notice');
-const captionEl = document.getElementById('caption');
-const transcriptEl = document.getElementById('transcript');
-const answerEl = document.getElementById('answer');
-const metaEl = document.getElementById('meta');
-const promptEl = document.getElementById('prompt');
-const sendBtn = document.getElementById('send');
-const shotBtn = document.getElementById('shot');
-const shotsEl = document.getElementById('shots');
-const lightboxEl = document.getElementById('lightbox');
-const lightboxImg = document.getElementById('lightboxImg');
+const $ = (id) => document.getElementById(id);
+const panelEl = $('panel');
+const statusEl = $('status');
+const nowEl = $('now');
+const heardEl = $('heard');
+const listenBtn = $('listen');
+const listenText = $('listenText');
+const talkBtn = $('talk');
+const chatEl = $('chat');
+const askedEl = $('asked');
+const thinkingEl = $('thinking');
+const noticeEl = $('notice');
+const captionEl = $('caption');
+const transcriptEl = $('transcript');
+const answerEl = $('answer');
+const promptEl = $('prompt');
+const sendBtn = $('send');
+const shotBtn = $('shot');
+const shotsEl = $('shots');
+const lightboxEl = $('lightbox');
+const lightboxImg = $('lightboxImg');
 
 let raw = '';
 let listening = false;
 let answerKey = `${MOD}J`;
-let shown = null; // the question the visible answer belongs to: { who, text }
+let showTranscript = false; // the body shows either the answer or the transcript
+let shown = null; // the question the visible answer belongs to
 let pending = null; // the question being answered now, until its first token
 let thinking = false; // model is working and has produced nothing yet
+let streaming = false;
 
 // Screenshots stay here until Send. The camera only queues them, so a capture
 // can be reviewed (or removed) before anything reaches the model.
@@ -39,64 +43,103 @@ let shots = [];
 
 // Markdown-lite rendering and C++ colouring live in render.js, which is
 // also required directly by the tests.
-const { render, splitAnswer, escapeHtml } = window.CloudyRender;
+const { render, splitAnswer } = window.CloudyRender;
 
-
-function emptyState() {
-  const key = `<kbd>${escapeHtml(answerKey)}</kbd>`;
-  return listening
-    ? `<p class="lead quiet">Press ${key} when you need an answer</p>` +
-        '<p class="hint">It answers the last thing they asked. You can also type a question below.</p>'
-    : '<p class="lead quiet">Press Listen when the call starts</p>' +
-        `<p class="hint">Both sides are transcribed on this computer. ${key} answers the last thing they asked.</p>`;
-}
+// ------------------------------------------------------------------ window
+// The window is exactly as tall as the panel: a slim bar until there is
+// something to read. Past the configured height the body scrolls instead.
+const tallest = Number(new URLSearchParams(location.search).get('max')) || 680;
+panelEl.style.maxHeight = `${Math.min(tallest, screen.availHeight - 80)}px`;
+new ResizeObserver(() => window.tanay.resize(Math.ceil(panelEl.getBoundingClientRect().height))).observe(panelEl);
 
 // Scroll position is left alone here: the first sentence is what gets read, so
 // an answer stays at its top while the rest arrives below.
 function paint() {
   const { question, body } = splitAnswer(raw);
-  if (body) answerEl.innerHTML = render(body);
-  else if (thinking || raw) answerEl.innerHTML = '<p class="lead quiet"><span class="blink-dot"></span>Thinking</p>';
-  else answerEl.innerHTML = emptyState();
+  answerEl.innerHTML = body ? render(body) : '';
 
-  // A new question takes the header at once, over the dimmed previous answer.
-  const waiting = pending && thinking;
+  // A new question takes the bubble at once, over the dimmed previous answer.
+  const waiting = Boolean(pending && thinking);
   const asked = waiting || !raw ? pending || shown : shown;
   // The model's own wording replaces the raw speech-to-text once it exists.
-  const text = asked ? (!waiting && question) || asked.text : '';
-  askLineEl.hidden = !asked;
-  askDotEl.hidden = !(waiting && raw); // with nothing to dim, the body shows it
-  askWhoEl.textContent = asked ? asked.who : '';
-  askTextEl.textContent = text;
-  answerEl.classList.toggle('stale', Boolean(waiting && raw));
-  updateMore();
+  askedEl.textContent = asked ? (!waiting && question) || asked : '';
+  askedEl.hidden = !askedEl.textContent;
+  thinkingEl.hidden = !(thinking || (streaming && !body));
+  answerEl.classList.toggle('stale', waiting && Boolean(raw));
+
+  chatEl.hidden = showTranscript || !(raw || thinking);
+  transcriptEl.hidden = !showTranscript;
+  talkBtn.setAttribute('aria-pressed', String(showTranscript));
+  updateFade();
+}
+
+function updateFade() {
+  for (const el of [answerEl, transcriptEl]) el.classList.toggle('more', hiddenBelow(el) > 8);
 }
 
 function hiddenBelow(el) {
   return el.scrollHeight - el.clientHeight - el.scrollTop;
 }
 
-function updateMore() {
-  moreBtn.hidden = hiddenBelow(answerEl) < 32;
-}
+answerEl.addEventListener('scroll', updateFade);
 
-answerEl.addEventListener('scroll', updateMore);
-moreBtn.addEventListener('click', () => {
-  answerEl.scrollTop += answerEl.clientHeight * 0.8;
-});
+function setTranscript(on) {
+  showTranscript = on;
+  paint();
+  if (on) followTranscript();
+}
+talkBtn.addEventListener('click', () => setTranscript(!showTranscript));
+
+// ------------------------------------------------------------ the live line
+// What is being said right now, else a status worth reading, else the last line
+// heard, which is how the user knows both sides are being picked up.
+function updateNow() {
+  const live = !captionEl.hidden;
+  const quiet = ['idle', 'listening', 'thinking…', 'answering'].includes(statusEl.textContent);
+  const last = rows[rows.length - 1];
+  statusEl.hidden = live || (quiet && (Boolean(last) || !listening));
+  if (listening && quiet && !last) statusEl.textContent = 'listening';
+  heardEl.hidden = live || !quiet || !listening || !last;
+  if (last) {
+    heardEl.className = `line heard ${last.speaker}`;
+    heardEl.querySelector('b').textContent = WHO[last.speaker];
+    heardEl.querySelector('p').textContent = last.text;
+  }
+  nowEl.hidden = !live && statusEl.hidden && heardEl.hidden;
+}
 
 function setStatus(text, cls) {
   statusEl.textContent = text;
-  statusEl.title = text;
-  dot.className = `level ${cls || ''} ${captionEl.hidden ? '' : 'hearing'}`;
+  statusEl.className = `status ${cls || ''}`;
+  updateNow();
 }
 
+let since = 0;
+function tick() {
+  const s = Math.floor((Date.now() - since) / 1000);
+  const two = (n) => String(n).padStart(2, '0');
+  listenText.textContent = `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+}
+let clock = null;
+
 function setListening(on) {
+  if (on !== listening) {
+    clearInterval(clock);
+    if (on) {
+      since = Date.now();
+      clock = setInterval(tick, 1000);
+      tick();
+    } else listenText.textContent = 'Listen';
+  }
   listening = on;
   listenBtn.classList.toggle('on', on);
-  listenBtn.textContent = on ? 'Stop' : 'Listen';
-  updateTalkEmpty();
-  if (!raw && !thinking) paint();
+  listenBtn.setAttribute('aria-label', on ? 'Stop listening' : 'Listen');
+  updatePlaceholder();
+  updateNow();
+}
+
+function updatePlaceholder() {
+  promptEl.placeholder = listening ? `Ask anything, or ${answerKey} to answer their question` : 'Ask anything';
 }
 
 // ------------------------------------------------------------------ composer
@@ -110,7 +153,7 @@ function updateSendState() {
 
 function growPrompt() {
   promptEl.style.height = 'auto';
-  promptEl.style.height = `${Math.min(promptEl.scrollHeight, 96)}px`;
+  promptEl.style.height = `${Math.min(promptEl.scrollHeight, 112)}px`;
   updateSendState();
 }
 
@@ -142,7 +185,7 @@ function renderShots() {
 
     const remove = document.createElement('button');
     remove.type = 'button';
-    remove.className = 'icon-btn shot-x';
+    remove.className = 'shot-x';
     remove.title = 'Remove screenshot';
     remove.setAttribute('aria-label', `Remove screenshot ${index + 1}`);
     remove.innerHTML = '<svg aria-hidden="true"><use href="#i-x" /></svg>';
@@ -166,6 +209,7 @@ function openLightbox(id) {
   if (!shot) return;
   lightboxShotId = id;
   lightboxImg.src = shot.dataUrl;
+  panelEl.classList.add('previewing'); // the slim bar is too short for a picture
   if (!lightboxEl.open) lightboxEl.showModal();
 }
 
@@ -176,6 +220,7 @@ function closeLightbox() {
 // <dialog> handles Esc, keeps focus inside and gives it back on close.
 lightboxEl.addEventListener('close', () => {
   lightboxShotId = null;
+  panelEl.classList.remove('previewing');
   lightboxImg.removeAttribute('src');
 });
 lightboxEl.addEventListener('click', (event) => {
@@ -260,16 +305,9 @@ let rows = []; // { text, speaker, el }
 let spokenQuestion = null; // the voice question being answered
 let pinned = true; // follow the newest line until the user scrolls up
 
-function updateTalkEmpty() {
-  talkEmptyEl.hidden = rows.length > 0 || !captionEl.hidden;
-  talkEmptyEl.textContent = listening
-    ? 'Nobody has spoken yet.'
-    : 'What each side says appears here, line by line.';
-}
-
 function followTranscript() {
   if (pinned) transcriptEl.scrollTop = transcriptEl.scrollHeight;
-  latestBtn.hidden = pinned;
+  updateFade();
 }
 
 // Only an upward move unpins. A live line appearing also leaves a gap at the
@@ -280,15 +318,10 @@ transcriptEl.addEventListener('scroll', () => {
   if (hiddenBelow(transcriptEl) < 24) pinned = true;
   else if (top < lastTop) pinned = false;
   lastTop = top;
-  latestBtn.hidden = pinned;
+  updateFade();
 });
-latestBtn.addEventListener('click', () => {
-  pinned = true;
-  followTranscript();
-});
-// A live line growing underneath shrinks the history without a scroll event.
 new ResizeObserver(followTranscript).observe(transcriptEl);
-new ResizeObserver(updateMore).observe(answerEl);
+new ResizeObserver(updateFade).observe(answerEl);
 
 /** Tint the lines the current answer responds to. */
 function markAsked(row) {
@@ -313,7 +346,7 @@ function addRow({ text, speaker }) {
   markAsked(row);
   rows.push(row);
   transcriptEl.appendChild(el);
-  updateTalkEmpty();
+  updateNow();
   followTranscript();
 }
 
@@ -335,7 +368,7 @@ function normaliseTurn(payload) {
 
 // Live captions: one provisional line per speaker. Empty text clears only that
 // speaker, so one side finishing never wipes the other mid-sentence.
-const capEls = { them: document.getElementById('capThem'), me: document.getElementById('capMe') };
+const capEls = { them: $('capThem'), me: $('capMe') };
 
 function setCaption(speaker, text) {
   const el = capEls[speaker];
@@ -343,9 +376,10 @@ function setCaption(speaker, text) {
   line.textContent = text;
   el.hidden = !text;
   captionEl.hidden = capEls.them.hidden && capEls.me.hidden;
-  line.scrollTop = line.scrollHeight; // a long line keeps its newest words in view
-  dot.classList.toggle('hearing', !captionEl.hidden);
-  updateTalkEmpty();
+  updateNow();
+  // Long lines keep their newest words in view. Both, because the second one
+  // to appear halves the room of the first.
+  for (const p of captionEl.querySelectorAll('p')) p.scrollLeft = p.scrollWidth;
 }
 
 window.tanay.onCaption((payload) => {
@@ -360,11 +394,9 @@ window.tanay.onTranscript((payload) => {
 
 window.tanay.onTranscriptReset(clearConversation);
 
-function describeQuestion({ question, speaker, source }) {
+function describeQuestion({ question, source }) {
   // A bare screenshot is sent with a stock instruction nobody typed.
-  if (source === 'screenshot') return { who: 'On your screen', text: lastTyped };
-  if (source === 'typed') return { who: 'You typed', text: question };
-  return { who: speaker === 'me' ? 'You asked' : 'They asked', text: question };
+  return source === 'screenshot' ? lastTyped || 'Screenshot' : question;
 }
 
 function resetAnswer() {
@@ -372,6 +404,7 @@ function resetAnswer() {
   shown = null;
   pending = null;
   thinking = false;
+  streaming = false;
   answerEl.scrollTop = 0;
 }
 
@@ -388,7 +421,10 @@ window.tanay.onAnswerStart((asked) => {
   }
   // An answer already on screen stays readable, dimmed, until the new one has
   // tokens; otherwise the panel blanks mid-read.
-  thinking = true;
+  thinking = Boolean(asked);
+  showTranscript = false;
+  // Hold the height while the answer is swapped, so the panel resizes once.
+  if (raw) chatEl.style.minHeight = `${chatEl.offsetHeight}px`;
   paint();
   setStatus('thinking…', 'busy');
 });
@@ -401,6 +437,7 @@ window.tanay.onAnswerDelta((delta) => {
     answerEl.scrollTop = 0;
   }
   thinking = false;
+  streaming = true;
   raw += delta;
   paint();
   setStatus('answering', 'busy');
@@ -409,6 +446,8 @@ window.tanay.onAnswerDelta((delta) => {
 window.tanay.onAnswerEnd(() => {
   pending = null;
   thinking = false;
+  streaming = false;
+  chatEl.style.minHeight = '';
   if (!raw) shown = null;
   paint();
   setStatus(listening ? 'listening' : 'idle', listening ? 'live' : '');
@@ -437,6 +476,7 @@ window.tanay.onStatus((s) => {
     // The answer may have died here. Give the previous one back undimmed; a
     // late token still swaps it out, because `pending` is kept.
     thinking = false;
+    chatEl.style.minHeight = '';
     paint();
     setStatus('error', 'error');
   }
@@ -451,36 +491,40 @@ function hideNotice() {
 window.tanay.onError((message) => {
   shotBtn.disabled = false;
   const [title, ...detail] = String(message).split('\n');
-  document.getElementById('noticeTitle').textContent = title;
-  document.getElementById('noticeDetail').textContent = detail.join('\n').trim();
+  $('noticeTitle').textContent = title;
+  $('noticeDetail').textContent = detail.join('\n').trim();
   setStatus('error', 'error');
   // A permission problem has a fix the user can click; anything else is just text.
   const micIssue = /microphone/i.test(message);
   const screenIssue = /screen|system audio|recording/i.test(message);
-  document.getElementById('actions').hidden = !(micIssue || screenIssue);
-  document.getElementById('micSettings').hidden = !micIssue;
-  document.getElementById('screenSettings').hidden = !screenIssue;
+  $('actions').hidden = !(micIssue || screenIssue);
+  $('micSettings').hidden = !micIssue;
+  $('screenSettings').hidden = !screenIssue;
   noticeEl.hidden = false;
 });
-document.getElementById('noticeClose').addEventListener('click', hideNotice);
+$('noticeClose').addEventListener('click', hideNotice);
 
+// "v1 · provider · model · ⌘J to answer · 3 turns": the hotkey goes on the
+// Answer button; the rest is for checking, not for reading mid-call.
 window.tanay.onMeta((meta) => {
-  // "v1 · provider · model · ⌘J to answer · 3 turns": the hotkey leads, because
-  // it is the one part of this line anyone needs mid-call.
-  const parts = String(meta).split(' · ');
-  const at = parts.findIndex((part) => / to answer$/.test(part));
-  metaEl.textContent = '';
-  if (at >= 0) {
-    answerKey = parts.splice(at, 1)[0].replace(/ to answer$/, '');
-    const key = document.createElement('span');
-    key.className = 'key';
-    key.innerHTML = `<kbd>${escapeHtml(answerKey)}</kbd> to answer`;
-    metaEl.append(key);
-  }
-  metaEl.append(parts.join(' · '));
-  metaEl.title = meta;
-  if (!raw && !thinking) paint();
+  const text = String(meta);
+  const key = text.split(' · ').find((part) => / to answer$/.test(part));
+  if (key) answerKey = key.replace(/ to answer$/, '');
+  $('mark').title = text;
+  paintKeys();
+  updatePlaceholder();
 });
+
+function paintKeys() {
+  const caps = answerKey.includes('+') ? answerKey.split('+') : answerKey.match(/[⌘⇧⌥⌃]|[^⌘⇧⌥⌃]+/g) || [];
+  $('keys').replaceChildren(
+    ...caps.map((cap) => {
+      const el = document.createElement('kbd');
+      el.textContent = cap;
+      return el;
+    })
+  );
+}
 
 // The buttons carry macOS symbols in index.html. On Windows and Linux, spell
 // the same shortcuts out instead.
@@ -498,7 +542,7 @@ listenBtn.addEventListener('click', () => {
   hideNotice(); // a retry reports its own problems
   window.tanay.listen();
 });
-document.getElementById('clear').addEventListener('click', () => {
+$('clear').addEventListener('click', () => {
   hideNotice();
   resetAnswer();
   clearConversation();
@@ -508,11 +552,13 @@ document.getElementById('clear').addEventListener('click', () => {
   paint();
   window.tanay.clear();
 });
-document.getElementById('hide').addEventListener('click', () => window.tanay.close());
-document.getElementById('settings').addEventListener('click', () => window.tanay.settings());
-document.getElementById('micSettings').addEventListener('click', () => window.tanay.openMicSettings());
-document.getElementById('screenSettings').addEventListener('click', () => window.tanay.openScreenSettings());
+$('answerNow').addEventListener('click', () => window.tanay.answer());
+$('hide').addEventListener('click', () => window.tanay.close());
+$('settings').addEventListener('click', () => window.tanay.settings());
+$('micSettings').addEventListener('click', () => window.tanay.openMicSettings());
+$('screenSettings').addEventListener('click', () => window.tanay.openScreenSettings());
 
 growPrompt();
-updateTalkEmpty();
+paintKeys();
+updateNow();
 paint();

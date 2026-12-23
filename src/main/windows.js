@@ -92,15 +92,15 @@ function createOverlay() {
 
   overlay = new BrowserWindow({
     width: cfg.width,
-    height: cfg.height,
-    minWidth: 380,
-    minHeight: 320,
+    height: 106, // the bare bar; the page asks for more through resizeOverlay
     x: Math.round(workArea.x + (workArea.width - cfg.width) / 2),
     y: workArea.y + 60,
     frame: false,
     transparent: true,
     hasShadow: false,
-    resizable: true,
+    resizable: false, // the height follows the content, overlay.width sets the rest
+    // The system blurs what is behind the panel; the page only tints it.
+    ...(IS_MAC ? { vibrancy: 'hud', visualEffectState: 'active' } : {}),
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -114,10 +114,12 @@ function createOverlay() {
     },
   });
 
-  overlay.loadFile(path.join(__dirname, '..', 'renderer', 'overlay', 'index.html'));
+  overlay.loadFile(path.join(__dirname, '..', 'renderer', 'overlay', 'index.html'), {
+    query: { max: String(cfg.height) },
+  });
   pinOnTop(overlay);
   startTopWatchdog(overlay, cfg.keepOnTopMs);
-  overlay.setOpacity(cfg.opacity ?? 0.96);
+  overlay.setOpacity(cfg.opacity ?? 1);
 
   overlayWanted = true;
   overlay.once('ready-to-show', () => overlay.showInactive());
@@ -127,6 +129,18 @@ function createOverlay() {
     overlay = null;
   });
   return overlay;
+}
+
+/** Fit the overlay to its content. It grows downwards, and moves up only when
+ *  it would otherwise run off the bottom of the screen. */
+function resizeOverlay(height) {
+  if (!overlay || overlay.isDestroyed() || !Number.isFinite(height)) return;
+  const bounds = overlay.getBounds();
+  const { workArea } = screen.getDisplayMatching(bounds);
+  const h = Math.round(Math.min(Math.max(height, 60), workArea.height));
+  if (h === bounds.height) return;
+  const y = Math.max(workArea.y, Math.min(bounds.y, workArea.y + workArea.height - h));
+  overlay.setBounds({ ...bounds, y, height: h });
 }
 
 // A hidden window that owns the microphone stream and the audio worklet.
@@ -532,6 +546,7 @@ module.exports = {
   toggleOverlay,
   hideOverlay,
   getOverlay,
+  resizeOverlay,
   getCapture,
   getSystemCapture,
   pinOnTop,

@@ -25,6 +25,23 @@ function resolveVisionModel(cfg) {
 
 const PRECONNECT_EVERY_MS = 20000;
 
+/**
+ * fetch drops an idle connection after about 4 s, which is shorter than most
+ * gaps between questions. Node offers no public switch without the undici
+ * package, so replace the dispatcher it registers globally; if that ever
+ * moves, connections just go back to the short default.
+ */
+async function keepConnectionsOpen() {
+  const key = Symbol.for('undici.globalDispatcher.1');
+  try {
+    await fetch('data:,'); // the dispatcher only exists after a first call
+    globalThis[key] = new globalThis[key].constructor({ keepAliveTimeout: 60000 });
+  } catch {
+    // Slower first token after a pause, nothing else.
+  }
+}
+const ready = keepConnectionsOpen();
+
 class AnswerEngine {
   constructor({ onDelta, onDone, onError }) {
     this.onDelta = onDelta;
@@ -73,7 +90,8 @@ class AnswerEngine {
     const section = { 'opencode-go': cfg.opencodeGo, 'commandcode-api': cfg.commandCodeApi, deepseek: cfg.deepseek }[cfg.provider];
     if (!section?.apiKey || !section.baseUrl || Date.now() - this.contactAt < PRECONNECT_EVERY_MS) return;
     this.contactAt = Date.now();
-    fetch(`${section.baseUrl.replace(/\/+$/, '')}/models`, { headers: { Authorization: `Bearer ${section.apiKey}` } })
+    ready
+      .then(() => fetch(`${section.baseUrl.replace(/\/+$/, '')}/models`, { headers: { Authorization: `Bearer ${section.apiKey}` } }))
       .then((res) => res.arrayBuffer()) // drain it, or the connection cannot be reused
       .catch(() => {});
   }
@@ -183,7 +201,7 @@ class AnswerEngine {
     this.controller = null;
 
     if (!picked) {
-      const failure = results.find((r) => r.error);
+      const failure = results.find((r) => r.error && r.error.name !== 'AbortError') || results.find((r) => r.error);
       const message = failure?.error?.name === 'AbortError' ? '' : failure?.error?.message || 'No provider responded';
       if (message && seq === this.seq) this.onError?.(message);
       return '';

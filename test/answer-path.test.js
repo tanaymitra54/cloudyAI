@@ -187,11 +187,14 @@ check('a second 400 after the retry is reported, not retried again', async () =>
   assert.strictEqual(requests.length, 2);
 });
 
-check('other 400s and other statuses surface without a retry', async () => {
+check('a 400 with other wording also gets one plain retry, other statuses do not', async () => {
   answer = (res, r) => (r.model === 'd-flash' ? refuse(res, 400, 'context too long') : refuse(res, 429, 'reasoning_effort quota'));
   await assert.rejects(askModel(commandcodeapi, 'd-flash'), /Command Code 400: .*context too long/);
   await assert.rejects(askModel(commandcodeapi, 'e-flash'), /Command Code 429/);
-  assert.strictEqual(requests.length, 2);
+  assert.strictEqual(requests.length, 3);
+  requests = [];
+  answer = (res, r) => (r.body.reasoning_effort ? refuse(res, 400, 'Invalid value: off') : say(res, 'ok'));
+  assert.strictEqual((await askModel(commandcodeapi, 'f-flash')).text, 'ok');
 });
 
 // --- Early connection ---------------------------------------------------
@@ -219,6 +222,20 @@ check('preconnect asks only for /models, once per 20 s', async () => {
       Date.now = realNow;
     }
   }
+});
+
+check('a connection idle for longer than the 4 s default is reused', async () => {
+  let opened = 0;
+  const idle = http.createServer({ keepAliveTimeout: 0 }, (_req, res) => res.end('{}'));
+  idle.on('connection', () => opened++);
+  await new Promise((resolve) => idle.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${idle.address().port}`;
+  await (await fetch(url)).text();
+  await sleep(5200);
+  await (await fetch(url)).text();
+  idle.close();
+  idle.closeAllConnections();
+  assert.strictEqual(opened, 1);
 });
 
 check('preconnect right after a question does nothing: the connection is warm', async () => {

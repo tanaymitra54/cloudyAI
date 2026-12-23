@@ -111,9 +111,9 @@ const DEFAULTS = {
       'Job interview conversation. Technical vocabulary: JavaScript, TypeScript, Python, SQL, API, REST, GraphQL, Kubernetes, Docker, microservices, latency, throughput, caching, Redis, Postgres, index, hash map, recursion, dynamic programming, time complexity, Big O, system design, load balancer, CI/CD, AWS.',
   },
   overlay: {
-    width: 1020,
-    height: 680,
-    opacity: 0.96,
+    width: 690,
+    height: 680, // the tallest it grows; it is only as tall as its content
+    opacity: 1, // the panel is already translucent; less lets text behind show through sharp
     // Windows re-applies the topmost band this often while the panel is visible.
     // A kiosk app that keeps re-asserting itself would otherwise sit in front,
     // so this is deliberately short: it is a z-order race and the faster timer
@@ -225,6 +225,11 @@ function load() {
       ...(onDisk.hotkeys || {}),
     };
   }
+
+  // The overlay used to be a wide two-column window. Its old default width would
+  // stretch the single-column panel; a hand-picked width stays.
+  if (onDisk.overlay?.width === 1020) onDisk.overlay.width = DEFAULTS.overlay.width;
+  if (onDisk.overlay?.opacity === 0.96) onDisk.overlay.opacity = DEFAULTS.overlay.opacity;
 
   // Migrate the old "tanayvoice" section and its model cache path so a config
   // written before the CloudyAI rename keeps working untouched.

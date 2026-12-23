@@ -96,10 +96,12 @@ class EchoGate {
     this.room = 0.002; // quietest recent microphone level
     this.missing = 0;
     this.tick = 0;
+    this.stale = 0; // microphone frames since system audio last arrived
   }
 
   /** System audio, as it is about to be transcribed. */
   reference(chunk) {
+    this.stale = 0;
     this.sysCarry = this.eachFrame(this.sysCarry, chunk, (frame) => {
       this.sys.push(rms(frame));
       this.sysWave.push(decimate(frame));
@@ -138,7 +140,8 @@ class EchoGate {
     }
     this.room = Math.max(0.0005, level < this.room ? level : this.room * 1.002);
     if (++this.tick % 5 === 0) this.learn();
-    if (!this.path) return frame;
+    // No system audio for half a second: the last frame says nothing about now.
+    if (++this.stale > 25 || !this.path) return frame;
 
     // The room tail and delivery jitter spread the echo over a few frames.
     const at = this.sys.length - 1 - this.path.lag;
@@ -205,14 +208,23 @@ function isEchoOf(mine, theirs) {
     pool.push(...tokens(t.text));
   }
   if (shared < length * 0.7 || during < length * 0.35) return false;
-  let hit = 0;
-  for (const word of said) {
-    const i = pool.indexOf(word);
-    if (i < 0) continue;
-    pool.splice(i, 1);
-    hit += 1;
+  // In order and close together: a long turn holds most common words somewhere.
+  const span = said.length + 2;
+  for (let at = 0; at === 0 || at + span <= pool.length; at++) {
+    if (inOrder(said, pool.slice(at, at + span)) / said.length >= 0.7) return true;
   }
-  return hit / said.length >= 0.6;
+  return false;
+}
+
+/** How many words of `a` appear in `b` in the same order. */
+function inOrder(a, b) {
+  let row = new Array(b.length + 1).fill(0);
+  for (const word of a) {
+    const next = [0];
+    for (let j = 1; j <= b.length; j++) next[j] = word === b[j - 1] ? row[j - 1] + 1 : Math.max(row[j], next[j - 1]);
+    row = next;
+  }
+  return row[b.length];
 }
 
 module.exports = { EchoGate, isEchoOf };

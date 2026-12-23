@@ -94,6 +94,13 @@ check('a tanayvoice config still loads, and its old defaults move too', () => {
   assert.strictEqual(cloudyvoice.modelPath, path.join(home, '.cache', 'cloudyvoice', 'ggml-small.en.bin'));
 });
 
+check('the old wide overlay defaults move, hand-picked ones stay', () => {
+  const moved = loadFrom({ overlay: { width: 1020, height: 680, opacity: 0.96 } }).overlay;
+  assert.deepStrictEqual([moved.width, moved.opacity], [690, 1]);
+  const kept = loadFrom({ overlay: { width: 800, opacity: 0.8 } }).overlay;
+  assert.deepStrictEqual([kept.width, kept.opacity], [800, 0.8]);
+});
+
 check('load, save, load gives the same settings', () => {
   for (const saved of [
     {},

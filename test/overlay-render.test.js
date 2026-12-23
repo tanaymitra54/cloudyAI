@@ -143,7 +143,7 @@ check('overlay pulls every renderer helper it calls', () => {
     const called = new RegExp(`\\b${helper}\\s*\\(`).test(src);
     if (called) assert.ok(pulled.includes(helper), `overlay calls ${helper}() but does not destructure it`);
   }
-  assert.ok(pulled.includes('escapeHtml'), 'the hotkey label is written as HTML and needs escapeHtml');
+  assert.ok(!/innerHTML = [^;]*answerKey/.test(src), 'the hotkey label comes from config and must not be written as HTML');
 });
 
 console.log(`\n${failures === 0 ? `all ${total} overlay render cases passed` : `${failures}/${total} FAILED`}`);

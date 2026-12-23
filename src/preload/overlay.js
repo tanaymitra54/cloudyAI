@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('tanay', {
   onMeta: (cb) => ipcRenderer.on('tanay:meta', (_e, meta) => cb(meta)),
   onShot: (cb) => ipcRenderer.on('tanay:shot', (_e, payload) => cb(payload)),
   onSendRequest: (cb) => ipcRenderer.on('tanay:send', () => cb()),
+  answer: () => ipcRenderer.send('tanay:answer'),
   listen: () => ipcRenderer.send('tanay:listen-toggle'),
   askText: (text, images) => ipcRenderer.send('tanay:ask-text', text, images),
   capture: () => ipcRenderer.invoke('tanay:capture'),

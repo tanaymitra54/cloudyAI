@@ -647,7 +647,9 @@ function currentPick() {
   // the next id, not the one that just closed.
   if (picked && picked.source !== 'turn') {
     const v = picked.speaker === 'me' ? meVoice : themVoice;
-    const liveId = v?.speaking ? (v.utteranceId || 0) + 1 : v?.utteranceId;
+    // `pendingText` belongs to the utterance that closed, even mid-speech.
+    const next = v?.speaking && picked.source !== 'pending';
+    const liveId = next ? (v.utteranceId || 0) + 1 : v?.utteranceId;
     if (liveId) picked.utteranceId = liveId;
   }
   return picked;
@@ -823,6 +825,8 @@ function registerIpcHandlers() {
   ipcMain.handle('tanay:capture', () => captureScreenshot());
 
   ipcMain.on('tanay:overlay-hide', () => windows.hideOverlay());
+  ipcMain.on('tanay:overlay-resize', (_e, height) => windows.resizeOverlay(height));
+  ipcMain.on('tanay:answer', () => answerNow());
   ipcMain.on('tanay:settings', () => windows.createSettings());
 
   // ------------------------------------------------------------------ settings
@@ -1549,18 +1553,18 @@ async function runDiagnosticModes() {
         }
         await new Promise((r) => setTimeout(r, 200));
 
-        overlay.webContents.send('tanay:answer-start');
+        overlay.webContents.send('tanay:answer-start', { question: 'test', speaker: 'them', source: 'voice' });
         await new Promise((r) => setTimeout(r, 250));
         const during = await overlay.webContents.executeJavaScript(`(() => {
-          const dot = document.querySelector('.blink-dot');
-          if (!dot) return { blinkDot: false };
+          const dot = document.getElementById('thinking');
+          if (dot.hidden) return { shown: false };
           const style = getComputedStyle(dot);
-          return { blinkDot: true, color: style.backgroundColor, animation: style.animationName, iteration: style.animationIterationCount };
+          return { shown: true, color: style.color, animation: style.animationName, iteration: style.animationIterationCount };
         })()`);
 
         overlay.webContents.send('tanay:answer-delta', '**Q: test**\n\nanswer text');
         await new Promise((r) => setTimeout(r, 200));
-        const after = await overlay.webContents.executeJavaScript(`({ blinkDot: [...document.querySelectorAll('.blink-dot')].some((d) => d.offsetParent) })`);
+        const after = await overlay.webContents.executeJavaScript(`({ shown: Boolean(document.getElementById('thinking').offsetParent) })`);
 
         console.log('[thinking-test]', JSON.stringify({ during, after }));
         app.quit();
@@ -1588,6 +1592,7 @@ async function runDiagnosticModes() {
 
         const state = await overlay.webContents.executeJavaScript(
           `(() => {
+             document.getElementById('talk').click();
              const t = document.getElementById('transcript');
              const live = document.getElementById('caption');
              return {

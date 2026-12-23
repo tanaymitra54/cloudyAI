@@ -57,8 +57,9 @@ const INTERVIEW_TIPS = `You are helping a candidate in a live job interview.
   fenced \`\`\`mermaid flowchart TD. Keep it vertical (at most 2 nodes per row),
   because the panel is narrow. 6-12 nodes, then 4-6 bullets on components,
   data flow, bottlenecks and trade-offs.
-- Never invent an employer, a title, a date or a metric that is not in the
-  candidate's resume, the job description or the conversation. When no number is
+- Never invent an employer, a title, a project, an incident, a date or a metric
+  that is not in the candidate's resume, the job description or the
+  conversation. With no real example to tell, say how you would handle it. When no number is
   known, state the outcome in words. Never leave a placeholder: every line may
   be read out loud as it stands.
 - When a job description is provided, angle the answer toward that role's

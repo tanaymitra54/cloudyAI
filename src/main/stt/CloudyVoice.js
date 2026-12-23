@@ -616,6 +616,12 @@ class CloudyVoice extends EventEmitter {
   transcribeWithHelper(int16, kind) {
     const caption = kind === 'partial';
     if (caption) this.busy = true; // one caption in flight; finals never wait for it
+    // Bark refuses clips under 300 ms, which the tail of a split can be.
+    if (!this.qwen && int16.length < 4800) {
+      const padded = new Int16Array(4800);
+      padded.set(int16);
+      int16 = padded;
+    }
     const job = this.qwen
       ? this.qwen.transcribe(int16, this.cfg.qwenLanguage || 'auto', this.cfg.qwenContext)
       : this.ear.transcribe(int16, { captionOf: caption ? this.speaker : null });

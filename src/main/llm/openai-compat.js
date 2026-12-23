@@ -63,9 +63,10 @@ async function once({ cfg, messages, signal, onDelta, maxTokens }) {
     const skipThinking = Boolean(cfg.skipThinking) && !cannotSkipThinking.has(cfg.model);
     let res = await send(skipThinking);
     let body = res.ok ? '' : await res.text().catch(() => '');
-    if (res.status === 400 && skipThinking && /reasoning_effort/.test(body)) {
-      cannotSkipThinking.add(cfg.model);
+    // Providers word this refusal differently, so any 400 earns one plain retry.
+    if (res.status === 400 && skipThinking) {
       res = await send(false);
+      if (res.ok) cannotSkipThinking.add(cfg.model);
       body = res.ok ? '' : await res.text().catch(() => '');
     }
 

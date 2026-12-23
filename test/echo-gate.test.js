@@ -227,5 +227,34 @@ check('isEchoOf: repeating the last words right after the question is not an ech
   assert.strictEqual(isEchoOf(mine('a rate limiter', 3040, 3690), asked), false);
 });
 
+check('isEchoOf: speaking during a long turn is not an echo because it shares common words', () => {
+  const turn = mine(
+    'So the way the team works is that we have a set of services and each one of them has an owner, and what I would like ' +
+      'to know about is how you think about the events that come in and the size of the queue, and do you have a question ' +
+      'on that, and then we test it at the end of the week and look at the first thing that broke',
+    0,
+    25000
+  );
+  for (const line of [
+    'I have a question about that',
+    'What is the size of the team',
+    'And how do you test it',
+    'Sure so the first thing I would do is look at the events',
+  ]) {
+    assert.strictEqual(isEchoOf(mine(line, 10000, 12000), [turn]), false, line);
+  }
+  assert.strictEqual(isEchoOf(mine('we have a set of services and each one has an owner', 3000, 6000), [turn]), true);
+});
+
+check('the microphone is left alone once system audio stops arriving', () => {
+  const { gate } = call(talk(1, 1000), silence(1000), { lag: 4, gain: 0.5 });
+  assert.ok(gate.path, 'an echo path was learned');
+  gate.sys.fill(0.3); // the feed died on a loud frame
+  const own = audio(talk(9, 200), 9).map((v) => v * 0.2);
+  const heard = [];
+  for (let at = 0; at + 320 <= own.length; at += 320) heard.push(gate.process(own.subarray(at, at + 320)));
+  assert.deepStrictEqual(heard.slice(26).flatMap((f) => [...f]), [...own.subarray(26 * 320)]);
+});
+
 console.log(`\n${failures ? `${failures}/${total} FAILED` : 'all echo gate cases passed'}`);
 process.exit(failures ? 1 : 0);
