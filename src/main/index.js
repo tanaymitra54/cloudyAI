@@ -47,7 +47,8 @@ const { CloudyAudio } = require('./audio/CloudyAudio');
 const { MouseClicks } = require('./mouse/MouseClicks');
 const { TopmostGuard } = require('./mouse/TopmostGuard');
 const { AnswerEngine } = require('./llm');
-const { pickQuestion, shouldSkipAnswer, conversationFor, CONVERSATION_MAX_CHARS } = require('./pick');
+const { EchoGate, isEchoOf } = require('./audio/EchoGate');
+const { pickForAnswer, shouldSkipAnswer, conversationFor, CONVERSATION_MAX_CHARS } = require('./pick');
 const sessionHistory = require('./session');
 
 const binaries = require('./binaries');
@@ -61,6 +62,7 @@ const { stripFiller } = require('./detection');
 // reads the microphone. They share one Bark model (see startListening).
 let themVoice = null;
 let meVoice = null;
+let echoGate = new EchoGate();
 let sharedEar = null;
 let sharedQwen = null;
 // The recogniser that most recently produced speech. ⌘J answers the newest
@@ -83,6 +85,22 @@ let starting = false; // guards against overlapping getUserMedia requests
 function overlaySend(channel, payload) {
   const win = windows.getOverlay();
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+/** System audio feeds the interviewer's recogniser and the microphone's echo gate. */
+function hearSystem(pcm) {
+  echoGate.reference(pcm);
+  themVoice?.push(pcm);
+}
+
+/** True when microphone text is the interviewer's voice off the loudspeaker. */
+function isEcho(text, start, end) {
+  const theirs = turns
+    .filter((t) => t.speaker === 'them' && t.speechStartAt)
+    .slice(-6)
+    .map((t) => ({ text: t.text, start: t.speechStartAt, end: t.at }));
+  const live = themVoice?.inFlight();
+  return isEchoOf({ text, start, end }, live ? [...theirs, live] : theirs);
 }
 
 /** Every running recogniser, labelled by speaker. */
@@ -357,43 +375,24 @@ function voiceRowForQuestion(picked, question, speaker) {
   let row = sessionHistory.findVoiceTurn(turns, { utteranceId, speaker });
   if (row) {
     if (row.text !== question) {
-      // Fragments merged by pickQuestion: collapse the contiguous voice rows
-      // into one question row so the current question appears exactly once.
-      const end = turns.indexOf(row);
-      let start = end;
+      // Fragments merged by pickQuestion: fold this speaker's earlier rows into
+      // one question row so the current question appears exactly once. The
+      // other side saying "mm" in between does not break the sentence.
+      const fragments = [];
       let joined = row.text;
-      while (start > 0) {
-        const prev = turns[start - 1];
+      for (let i = turns.indexOf(row) - 1; i >= 0 && joined !== question; i--) {
+        const prev = turns[i];
         if (!sessionHistory.isUserTurn(prev) || (prev.source || 'voice') !== 'voice') break;
+        if (prev.speaker !== row.speaker) continue;
         const candidate = `${prev.text} ${joined}`.trim();
         if (!question.endsWith(candidate)) break;
         joined = candidate;
-        start -= 1;
-        if (joined === question) break;
+        fragments.push(prev);
       }
-      if (joined === question && start < end) {
-        const keep = {
-          questionId: row.questionId,
-          utteranceId: row.utteranceId,
-          speaker: row.speaker,
-          at: row.at,
-          live: row.live,
-          finalized: row.finalized,
-        };
-        turns.splice(start, end - start + 1);
-        row = sessionHistory.addUserTurn(turns, {
-          text: question,
-          source: 'voice',
-          questionId: keep.questionId,
-          utteranceId: keep.utteranceId,
-          speaker: keep.speaker,
-          at: keep.at,
-          live: keep.live,
-          finalized: keep.finalized,
-        });
-      } else {
-        row.text = question;
+      if (joined === question) {
+        for (const fragment of fragments) turns.splice(turns.indexOf(fragment), 1);
       }
+      row.text = question;
     }
     return row;
   }
@@ -616,12 +615,13 @@ function onFinalTranscript(text, meta = {}) {
   const speaker = meta.speaker === 'me' ? 'me' : 'them';
   // Updates a row already created for a live-answered utterance, otherwise
   // appends one new voice turn. Never duplicates the utterance.
-  sessionHistory.recordVoiceFinal(turns, {
+  const row = sessionHistory.recordVoiceFinal(turns, {
     text,
     at: meta.speechEndAt || Date.now(),
     utteranceId: meta.utteranceId ?? null,
     speaker,
   });
+  if (row) row.speechStartAt = meta.speechStartAt;
 
   // The live line is now committed as a chat bubble below.
   overlaySend('tanay:caption', { text: '', speaker });
@@ -635,25 +635,21 @@ function onFinalTranscript(text, meta = {}) {
  * better-scoring older one.
  */
 function currentPick() {
-  // Only the source that is actually talking (or just finished) can have text
-  // in flight. Reading both at once would splice "them" and "me" together.
-  const live = activeVoice();
-  const picked = pickQuestion({
-    turns,
-    partial: (live?.partialText || '').trim(),
-    pendingText: (live?.pendingText || '').trim(),
-    speaking: Boolean(live?.speaking),
-    now: Date.now(),
-    maxAgeMs: 20000,
+  // Each side is read on its own; "them" and "me" are never spliced together.
+  const live = (v) => ({
+    partial: (v?.partialText || '').trim(),
+    pendingText: (v?.pendingText || '').trim(),
+    speaking: Boolean(v?.speaking),
   });
+  const picked = pickForAnswer({ turns, them: live(themVoice), me: live(meVoice) });
   // In-flight text has no id in the picker; attach the live utterance so the
   // duplicate-answer guard can see it. While speaking, the live utterance is
   // the next id, not the one that just closed.
-  const liveId = live?.speaking ? (live.utteranceId || 0) + 1 : live?.utteranceId;
-  if (picked && picked.source !== 'turn' && liveId) {
-    picked.utteranceId = liveId;
+  if (picked && picked.source !== 'turn') {
+    const v = picked.speaker === 'me' ? meVoice : themVoice;
+    const liveId = v?.speaking ? (v.utteranceId || 0) + 1 : v?.utteranceId;
+    if (liveId) picked.utteranceId = liveId;
   }
-  if (picked) picked.speaker = picked.speaker || live?.speaker || null;
   return picked;
 }
 
@@ -682,13 +678,14 @@ function waitForFinal(timeoutMs) {
 
 /** Hotkey path: no debounce, no waiting for the utterance to close. */
 async function answerNow({ force = false } = {}) {
-  // Whoever is talking right now: ask for their freshest live text before
-  // picking a question, so ⌘J never answers a caption that is a beat stale.
-  const live = activeVoice();
-  if (live?.speaking && typeof live.flushLive === 'function') {
-    await live.flushLive(250);
-  }
+  // Get the interviewer's freshest live text before picking a question, so ⌘J
+  // never answers a caption that is a beat stale.
+  if (themVoice?.speaking) await themVoice.flushLive(250);
   let picked = currentPick();
+  if ((!picked || picked.speaker === 'me') && meVoice?.speaking) {
+    await meVoice.flushLive(250);
+    picked = currentPick();
+  }
 
   // The utterance just closed and its final decode is in flight. Wait briefly
   // for it rather than falling back to the previous question.
@@ -703,15 +700,12 @@ async function answerNow({ force = false } = {}) {
   // assistant answer) instead of spending nothing and showing an error.
   let question = pickedText && stripFiller(pickedText) ? pickedText : '';
   if (!question) {
-    for (let i = turns.length - 1; i >= 0; i--) {
-      const row = turns[i];
-      if (!sessionHistory.isUserTurn(row)) continue;
+    const lines = turns.filter((row) => {
       const text = String(row.text || '').trim();
-      if (text && text !== pickedText) {
-        question = text;
-        break;
-      }
-    }
+      return sessionHistory.isUserTurn(row) && text && text !== pickedText;
+    });
+    const row = lines.filter((l) => l.speaker !== 'me').pop() || lines.pop();
+    question = row ? String(row.text).trim() : '';
   }
 
   if (!question) {
@@ -744,14 +738,14 @@ function registerIpcHandlers() {
   ipcMain.on('tanay:audio', (event, buffer) => {
     if (event.sender !== windows.getCapture()?.webContents) return; // only the capture window
     if (!listening) return;
-    meVoice?.push(new Int16Array(buffer));
+    meVoice?.push(echoGate.process(new Int16Array(buffer)));
   });
 
   // Windows system audio: the hidden loopback window feeds the "them" recogniser.
   ipcMain.on('tanay:system-audio', (event, buffer) => {
     if (event.sender !== windows.getSystemCapture()?.webContents) return;
     if (!listening) return;
-    themVoice?.push(new Int16Array(buffer));
+    hearSystem(new Int16Array(buffer));
   });
 
   ipcMain.on('tanay:system-ready', (event) => {
@@ -1059,6 +1053,8 @@ async function startListening() {
       meVoice = null;
     }
 
+    echoGate = new EchoGate();
+
     // Shared recogniser configuration for both sources.
     cfg.cloudyvoice.modelPath = config.resolveModelPath();
     cfg.cloudyvoice.partialModelPath = config.resolvePartialModelPath();
@@ -1185,7 +1181,7 @@ async function startListening() {
             if (!systemAudio) {
               systemAudio = new CloudyAudio({ bin: audioBin, logPath: path.join(app.getPath('logs'), 'cloudy-audio.log') });
               systemAudio.on('audio', (pcm) => {
-                if (listening) themVoice?.push(pcm);
+                if (listening) hearSystem(pcm);
               });
               systemAudio.on('error', (message, info = {}) => {
                 overlaySend(
@@ -1286,11 +1282,20 @@ function ensureVoice(speaker, baseCfg) {
   }
 
   const v = new CloudyVoice(cfg);
+  // Reopen the connection while they are still talking, so ⌘J does not pay for it.
+  v.on('speech', () => engine.preconnect());
   v.on('partial', (text) => {
+    engine.preconnect();
+    const line = v.inFlight();
+    if (speaker === 'me' && line && isEcho(text, line.start, line.end)) return;
     lastActiveVoice = v;
     overlaySend('tanay:caption', { text, speaker });
   });
   v.on('final', (text, meta = {}) => {
+    if (speaker === 'me' && isEcho(text, meta.speechStartAt, meta.speechEndAt)) {
+      overlaySend('tanay:caption', { text: '', speaker });
+      return;
+    }
     lastActiveVoice = v;
     onFinalTranscript(text, { ...meta, speaker });
   });
@@ -1739,7 +1744,7 @@ async function runDiagnosticModes() {
       ipcMain.on('tanay:audio', (event, buffer) => {
         chunks += 1;
         if (event.sender !== cap.webContents) return;
-        if (listening && meVoice) meVoice.push(new Int16Array(buffer));
+        if (listening && meVoice) meVoice.push(echoGate.process(new Int16Array(buffer)));
       });
 
       await startListening();

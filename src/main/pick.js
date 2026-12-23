@@ -149,6 +149,26 @@ function pickQuestion({
   return pickFromTurns({ turns, now, maxAgeMs });
 }
 
+/**
+ * What ⌘J answers when both sides of the call are transcribed: the
+ * interviewer's newest speech (or a typed question), and the user's own words
+ * only when there is nothing from the interviewer in the window.
+ *
+ * @param {object} opts
+ * @param {Array<object>} [opts.turns]
+ * @param {{partial?: string, pendingText?: string, speaking?: boolean}} [opts.them]
+ * @param {{partial?: string, pendingText?: string, speaking?: boolean}} [opts.me]
+ * @param {number} [opts.now]
+ * @param {number} [opts.maxAgeMs]
+ */
+function pickForAnswer({ turns = [], them = {}, me = {}, now = Date.now(), maxAgeMs = 20000 } = {}) {
+  if (!Array.isArray(turns)) turns = [];
+  const asked = pickQuestion({ ...them, turns: turns.filter((t) => t?.speaker !== 'me'), now, maxAgeMs });
+  if (asked) return { ...asked, speaker: asked.source === 'turn' ? asked.speaker ?? null : 'them' };
+  const own = pickQuestion({ ...me, turns, now, maxAgeMs });
+  return own && { ...own, speaker: own.source === 'turn' ? own.speaker ?? null : 'me' };
+}
+
 function isSetId(value) {
   return value !== undefined && value !== null && value !== '';
 }
@@ -161,7 +181,7 @@ const CONVERSATION_MAX_CHARS = 12000;
 /**
  * Render one history row for the model. Role-aware rows get an explicit
  * speaker label so an earlier assistant answer can never be mistaken for a
- * new interviewer question. Legacy plain rows keep their original text.
+ * new interviewer question, nor the user's own words for the interviewer's. Legacy plain rows keep their original text.
  */
 function formatHistoryRow(turn) {
   const text = String(turn?.text || '').trim();
@@ -177,7 +197,9 @@ function formatHistoryRow(turn) {
   } else if (turn.source === 'screenshot') {
     attachments.push('[screenshot question]');
   }
-  const label = turn.source === 'screenshot' ? 'User (screenshot)' : 'User';
+  let label = turn.source === 'screenshot' ? 'User (screenshot)' : 'User';
+  if (turn.source === 'voice' && turn.speaker === 'them') label = 'Interviewer';
+  if (turn.source === 'voice' && turn.speaker === 'me') label = 'Me';
   return `${label}: ${text}${attachments.length ? ` ${attachments.join(' ')}` : ''}`;
 }
 
@@ -253,6 +275,7 @@ function shouldSkipAnswer({ engineBusy, lastAnswered, picked } = {}) {
 
 module.exports = {
   pickQuestion,
+  pickForAnswer,
   shouldSkipAnswer,
   conversationFor,
   formatHistoryRow,
