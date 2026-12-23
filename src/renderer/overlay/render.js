@@ -81,7 +81,12 @@
   /** One fenced block: language badge on top, coloured body underneath. */
   function codeBlock(lang, code) {
     const tag = String(lang || '').toLowerCase();
-    if (tag === 'mermaid') return `<pre><code class="mermaid">${escapeHtml(code)}</code></pre>`;
+    if (tag === 'mermaid') {
+      return (
+        '<div class="code"><div class="code-head">Diagram source</div>' +
+        `<pre><code class="mermaid">${escapeHtml(code)}</code></pre></div>`
+      );
+    }
 
     const isCpp = CPP_LANGS.has(tag) || (!tag && looksLikeCpp(code));
     const label = isCpp ? 'C++' : tag ? tag.toUpperCase() : 'code';
@@ -89,6 +94,37 @@
     return (
       `<div class="code"><div class="code-head">${escapeHtml(label)}</div>` +
       `<pre><code class="cpp">${body}</code></pre></div>`
+    );
+  }
+
+  /**
+   * The model opens with `**Q: ...**` or `**On screen: ...**`. That line belongs
+   * in the panel's question header, so take it off the body. While it is still
+   * streaming in, question is '' and body is '': half a marker is never shown.
+   */
+  function splitAnswer(md) {
+    const text = String(md).replace(/^\s+/, '');
+    const full = /^\*\*(?:Q|On screen):[ \t]*(.*?)[ \t]*\*\*[ \t]*(?:\n|$)/.exec(text);
+    if (full) return { question: full[1].replace(/[*`]/g, ''), body: text.slice(full[0].length) };
+    const arriving =
+      !text.includes('\n') &&
+      ['**Q:', '**On screen:'].some((mark) => mark.startsWith(text) || text.startsWith(mark));
+    return { question: '', body: arriving ? '' : text };
+  }
+
+  const PART = /^\s*(?:[-*]\s+)?\*\*(Situation|Task|Action|Result)(?::\*\*|\*\*:)\s*(.*)$/;
+
+  /**
+   * Opening prose: the first sentence is what gets read aloud, so it alone is
+   * the lead. A sentence end inside open bold or code does not count.
+   */
+  function openingLine(line) {
+    const end = /^(.{20,}?[.!?](?:\*\*)?)\s+(?=[A-Z*`"'(])/.exec(line);
+    const whole = end && end[1].split('**').length % 2 === 1 && end[1].split('`').length % 2 === 1;
+    const lead = whole ? end[1] : line;
+    const rest = whole ? line.slice(end[0].length) : '';
+    return (
+      `<p class="lead">${inline(escapeHtml(lead))}</p>` + (rest ? `<p>${inline(escapeHtml(rest))}</p>` : '')
     );
   }
 
@@ -124,6 +160,12 @@
         codeLines.push(line);
         continue;
       }
+      const part = PART.exec(line);
+      if (part) {
+        closeList();
+        out.push(`<div class="part"><b>${part[1]}</b><span>${inline(escapeHtml(part[2]))}</span></div>`);
+        continue;
+      }
       if (/^\s*[-*]\s+/.test(line)) {
         if (!inList) {
           out.push('<ul>');
@@ -139,6 +181,8 @@
         out.push('<hr/>');
       } else if (line.trim() === '') {
         continue;
+      } else if (out.length === 0 && !/^\*\*[^*]+:\*\*/.test(line)) {
+        out.push(openingLine(line));
       } else {
         out.push(`<p>${inline(escapeHtml(line))}</p>`);
       }
@@ -148,7 +192,7 @@
     return out.join('');
   }
 
-  root.CloudyRender = { render, highlightCpp, codeBlock, escapeHtml };
+  root.CloudyRender = { render, splitAnswer, highlightCpp, codeBlock, escapeHtml };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 if (typeof module !== 'undefined' && module.exports) module.exports = globalThis.CloudyRender;

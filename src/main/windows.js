@@ -93,6 +93,8 @@ function createOverlay() {
   overlay = new BrowserWindow({
     width: cfg.width,
     height: cfg.height,
+    minWidth: 380,
+    minHeight: 320,
     x: Math.round(workArea.x + (workArea.width - cfg.width) / 2),
     y: workArea.y + 60,
     frame: false,

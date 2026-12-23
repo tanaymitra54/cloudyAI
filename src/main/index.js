@@ -1560,7 +1560,7 @@ async function runDiagnosticModes() {
 
         overlay.webContents.send('tanay:answer-delta', '**Q: test**\n\nanswer text');
         await new Promise((r) => setTimeout(r, 200));
-        const after = await overlay.webContents.executeJavaScript(`({ blinkDot: Boolean(document.querySelector('.blink-dot')) })`);
+        const after = await overlay.webContents.executeJavaScript(`({ blinkDot: [...document.querySelectorAll('.blink-dot')].some((d) => d.offsetParent) })`);
 
         console.log('[thinking-test]', JSON.stringify({ during, after }));
         app.quit();

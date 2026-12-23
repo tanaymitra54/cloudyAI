@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('tanay', {
   onCaption: (cb) => ipcRenderer.on('tanay:caption', (_e, text) => cb(text)),
   onTranscript: (cb) => ipcRenderer.on('tanay:transcript', (_e, text) => cb(text)),
   onTranscriptReset: (cb) => ipcRenderer.on('tanay:transcript-reset', () => cb()),
-  onAnswerStart: (cb) => ipcRenderer.on('tanay:answer-start', () => cb()),
+  onAnswerStart: (cb) => ipcRenderer.on('tanay:answer-start', (_e, asked) => cb(asked)),
   onAnswerDelta: (cb) => ipcRenderer.on('tanay:answer-delta', (_e, text) => cb(text)),
   onAnswerEnd: (cb) => ipcRenderer.on('tanay:answer-end', () => cb()),
   onStatus: (cb) => ipcRenderer.on('tanay:status', (_e, s) => cb(s)),

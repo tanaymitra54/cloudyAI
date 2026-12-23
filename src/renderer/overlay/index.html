@@ -1,71 +1,85 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>StackyAI</title>
     <link rel="stylesheet" href="overlay.css" />
   </head>
   <body>
-    <div class="panel">
-      <header class="bar">
-        <span class="dot" id="dot"></span>
-        <span class="label" id="status" aria-live="polite">idle</span>
-        <span class="grow"></span>
-        <button type="button" id="listen" title="Start / stop listening (⌘⇧L)" aria-label="Start or stop listening">listen</button>
-        <button type="button" id="shot" title="Screenshot of the active screen — queues a preview (⌘⇧S)" aria-label="Capture screenshot">📷</button>
-        <button type="button" id="clear" title="Clear conversation (⌘⇧R)" aria-label="Clear conversation">clear</button>
-        <button type="button" id="settings" title="Settings" aria-label="Settings">⚙</button>
-        <button type="button" id="hide" title="Hide overlay (⌘⇧A)" aria-label="Hide overlay">×</button>
+    <!-- One icon set: 16px box, 1.5 stroke, round caps. -->
+    <svg width="0" height="0" class="sprite" aria-hidden="true">
+      <symbol id="i-camera" viewBox="0 0 16 16"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.2l.9-1.5h4.8L11.3 4h1.2A1.5 1.5 0 0 1 14 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /><circle cx="8" cy="8.4" r="2.3" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3a.8.8 0 0 1 .8-.8h2.4A.8.8 0 0 1 10 3v1.5M4 4.5l.6 8a1.2 1.2 0 0 0 1.2 1.1h4.4a1.2 1.2 0 0 0 1.2-1.1l.6-8M6.7 7.2v3.6M9.3 7.2v3.6" /></symbol>
+      <symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2 4.8h6.2M11.8 4.8H14M2 11.2h2.2M7.8 11.2H14" /><circle cx="10" cy="4.8" r="1.8" /><circle cx="6" cy="11.2" r="1.8" /></symbol>
+      <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" /></symbol>
+      <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3.2M3.8 7.4 8 3.2l4.2 4.2" /></symbol>
+      <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3v9.8M3.8 8.6 8 12.8l4.2-4.2" /></symbol>
+    </svg>
+
+    <div class="panel" id="panel">
+      <!-- The question and its answer own the top edge: that is the part of the
+           panel nearest the camera. Controls sit in the rail and at the bottom. -->
+      <header class="ask">
+        <p class="ask-line" id="askLine" hidden>
+          <span class="blink-dot" id="askDot" hidden></span><span class="ask-who" id="askWho"></span>
+          <span id="askText"></span>
+        </p>
+        <button type="button" class="icon-btn" id="hide" title="Hide overlay (⌘⇧A)" aria-label="Hide overlay"><svg aria-hidden="true"><use href="#i-x" /></svg></button>
       </header>
 
-      <div class="panes">
-        <!-- Left: the live conversation, chat-style. Your microphone is on the
-             left, system audio is on the right, so you can scan who said what
-             at a glance during a call. -->
-        <section class="convo">
-          <div class="pane-head">
-            <span>Live conversation</span>
-            <span class="legend">
-              <span class="leg"><i class="sw me"></i>you</span>
-              <span class="leg"><i class="sw them"></i>system</span>
-            </span>
+      <main class="reader">
+        <div class="notice" id="notice" role="alert" hidden>
+          <div class="notice-text">
+            <p class="notice-title" id="noticeTitle"></p>
+            <p class="notice-detail" id="noticeDetail"></p>
           </div>
-          <div class="transcript" id="transcript"></div>
-          <div class="live" id="caption" hidden></div>
-        </section>
-
-        <!-- Right: the answer to the question that was just detected. -->
-        <section class="answers">
-          <div class="pane-head">
-            <span>Answer</span>
-            <span class="legend" id="answerFor"></span>
-          </div>
-          <div class="answer" id="answer">
-            <p class="hint">Waiting for a question…</p>
-          </div>
+          <button type="button" class="icon-btn" id="noticeClose" title="Dismiss" aria-label="Dismiss message"><svg aria-hidden="true"><use href="#i-x" /></svg></button>
           <div class="actions" id="actions" hidden>
-            <button type="button" id="micSettings">Open microphone settings</button>
-            <button type="button" id="screenSettings">Open screen recording settings</button>
+            <button type="button" class="btn" id="micSettings">Open microphone settings</button>
+            <button type="button" class="btn" id="screenSettings">Open screen recording settings</button>
           </div>
-          <div class="shots" id="shots" hidden></div>
-          <div class="composer">
-            <textarea
-              id="prompt"
-              rows="1"
-              autocomplete="off"
-              placeholder="Type a question — ⏎ or ⌘↵ to send (⌘⇧S for a screenshot)"
-            ></textarea>
-            <button type="button" id="send" title="Send text + screenshots (⌘↵)" aria-label="Send">↵</button>
-          </div>
-        </section>
+        </div>
+        <div class="answer" id="answer" role="region" aria-label="Answer" tabindex="0"></div>
+        <button type="button" class="cue" id="more" hidden><svg aria-hidden="true"><use href="#i-down" /></svg>More</button>
+      </main>
+
+      <div class="bar">
+        <span class="level" id="dot" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="label" id="status" aria-live="polite">idle</span>
+        <button type="button" class="btn" id="listen" title="Start / stop listening (⌘⇧L)">Listen</button>
+        <button type="button" class="icon-btn" id="clear" title="Clear conversation (⌘⇧R)" aria-label="Clear conversation"><svg aria-hidden="true"><use href="#i-trash" /></svg></button>
+        <button type="button" class="icon-btn" id="settings" title="Settings" aria-label="Settings"><svg aria-hidden="true"><use href="#i-sliders" /></svg></button>
       </div>
 
-      <footer class="foot"><span id="meta"></span></footer>
+      <section class="talk" aria-label="Conversation">
+        <div class="history">
+          <p class="talk-empty" id="talkEmpty"></p>
+          <div class="transcript" id="transcript" role="region" aria-label="Transcript" tabindex="0"></div>
+          <button type="button" class="cue" id="latest" hidden><svg aria-hidden="true"><use href="#i-down" /></svg>Latest</button>
+        </div>
+        <!-- Both people can be mid-sentence at once, so each has a line. -->
+        <div class="now" id="caption" hidden>
+          <div class="turn them" id="capThem" hidden><span class="who">Them</span><p></p></div>
+          <div class="turn me" id="capMe" hidden><span class="who">You</span><p></p></div>
+        </div>
+      </section>
+
+      <div class="dock">
+        <div class="shots" id="shots" hidden></div>
+        <div class="composer">
+          <textarea id="prompt" rows="1" autocomplete="off" aria-label="Type a question" placeholder="Type a question" title="⏎ or ⌘↵ to send, Shift+⏎ for a new line"></textarea>
+          <button type="button" class="icon-btn" id="shot" title="Add a screenshot of the active screen (⌘⇧S)" aria-label="Add a screenshot"><svg aria-hidden="true"><use href="#i-camera" /></svg></button>
+          <button type="button" class="icon-btn send" id="send" title="Send text and screenshots (⌘↵)" aria-label="Send"><svg aria-hidden="true"><use href="#i-up" /></svg></button>
+        </div>
+        <footer class="foot" id="meta"></footer>
+      </div>
     </div>
-    <div class="lightbox" id="lightbox" hidden>
+
+    <dialog class="lightbox" id="lightbox" aria-label="Screenshot preview">
       <img id="lightboxImg" alt="Screenshot preview" />
-      <button type="button" id="lightboxClose" title="Close preview (Esc)">×</button>
-    </div>
+      <button type="button" class="icon-btn" id="lightboxClose" title="Close preview (Esc)" aria-label="Close preview"><svg aria-hidden="true"><use href="#i-x" /></svg></button>
+    </dialog>
     <script src="render.js"></script>
     <script src="overlay.js"></script>
   </body>
