@@ -124,6 +124,25 @@ check('a key from the environment wins but is not written to disk', () => {
   }
 });
 
+check('opacity and text size stay in a readable range', () => {
+  const look = (overlay) => { loadFrom({ overlay }); return config.overlayLook(); };
+  assert.deepStrictEqual(look({}), { opacity: 1, fontSize: 15 });
+  assert.deepStrictEqual(look({ opacity: 0.7, fontSize: 20 }), { opacity: 0.7, fontSize: 20 });
+  assert.deepStrictEqual(look({ opacity: 0, fontSize: 90 }), { opacity: 0.3, fontSize: 24 });
+  assert.deepStrictEqual(look({ opacity: 'x', fontSize: null }), { opacity: 1, fontSize: 12 });
+  // Ten presses of the shortcut do not drift: 0.1 + 0.2 style leftovers are rounded off.
+  let opacity = 1;
+  for (let i = 0; i < 3; i++) opacity = config.overlayLook({ opacity: opacity - 0.1, fontSize: 15 }).opacity;
+  assert.strictEqual(opacity, 0.7);
+});
+
+check('a config from before the opacity shortcuts gets them and keeps its own keys', () => {
+  const { hotkeys } = loadFrom({ hotkeys: { answer: 'Alt+X' } });
+  assert.strictEqual(hotkeys.answer, 'Alt+X');
+  assert.strictEqual(hotkeys.fadeOverlay, defaults.hotkeys.fadeOverlay);
+  assert.strictEqual(hotkeys.solidOverlay, defaults.hotkeys.solidOverlay);
+});
+
 check('a missing or broken file gives the defaults', () => {
   fs.rmSync(file);
   assert.strictEqual(config.reload().cloudyvoice.silenceMs, defaults.cloudyvoice.silenceMs);

@@ -113,7 +113,8 @@ const DEFAULTS = {
   overlay: {
     width: 690,
     height: 680, // the tallest it grows; it is only as tall as its content
-    opacity: 1, // the panel is already translucent; less lets text behind show through sharp
+    opacity: 1, // 0.3 to 1; the panel is already translucent, less lets text behind show through sharp
+    fontSize: 15, // answer text, 12 to 24 px; the rest of the answer scales with it
     // Windows re-applies the topmost band this often while the panel is visible.
     // A kiosk app that keeps re-asserting itself would otherwise sit in front,
     // so this is deliberately short: it is a z-order race and the faster timer
@@ -154,6 +155,8 @@ const DEFAULTS = {
     toggleOverlay: 'CommandOrControl+Shift+A',
     toggleListening: 'CommandOrControl+Shift+L',
     clear: 'CommandOrControl+Shift+R',
+    fadeOverlay: 'CommandOrControl+Alt+[', // 10% more see-through
+    solidOverlay: 'CommandOrControl+Alt+]', // 10% less
   },
   hedge: {
     // Race a second model when the first is slow to produce a token. Cuts tail
@@ -295,6 +298,16 @@ function save(patch) {
   return cache;
 }
 
+/** Opacity and text size, kept inside the range where the panel can be read and found. */
+function overlayLook(overlay = load().overlay) {
+  const within = (value, min, max, fallback) =>
+    Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  return {
+    opacity: within(Math.round(overlay.opacity * 100) / 100, 0.3, 1, DEFAULTS.overlay.opacity),
+    fontSize: within(Math.round(overlay.fontSize), 12, 24, DEFAULTS.overlay.fontSize),
+  };
+}
+
 function get(keyPath) {
   return keyPath.split('.').reduce((o, k) => (o == null ? o : o[k]), load());
 }
@@ -356,6 +369,7 @@ module.exports = {
   load,
   reload,
   save,
+  overlayLook,
   get,
   file,
   resolveModelPath,

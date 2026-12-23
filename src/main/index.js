@@ -171,6 +171,13 @@ function clearSession() {
   pushMeta();
 }
 
+/** Change the panel's opacity or text size. A slider being dragged is shown but not saved. */
+function setLook(patch, { save = true } = {}) {
+  const look = config.overlayLook({ ...config.overlayLook(), ...patch });
+  if (save) config.save({ overlay: look });
+  windows.applyLook(look);
+}
+
 /** Read the shortcut map from config and register it. Failures are reported, never fatal. */
 let lastHotkeyResult = { registered: [], failures: [] };
 function applyHotkeys() {
@@ -183,6 +190,8 @@ function applyHotkeys() {
     toggleOverlay: () => windows.toggleOverlay(),
     toggleListening: () => toggleListening(),
     clear: () => clearSession(),
+    fadeOverlay: () => setLook({ opacity: config.overlayLook().opacity - 0.1 }),
+    solidOverlay: () => setLook({ opacity: config.overlayLook().opacity + 0.1 }),
   });
   lastHotkeyResult = result;
   console.log('[hotkeys]', result.registered.map((r) => `${r.action}=${r.accelerator}`).join(' '));
@@ -313,6 +322,7 @@ function watchConfig() {
         try {
           config.reload();
           applyHotkeys();
+          windows.applyLook(config.overlayLook());
           applyCornerTrigger();
           applyMouseTrigger();
           windows.startTopWatchdog(windows.getOverlay(), config.load().overlay?.keepOnTopMs);
@@ -831,6 +841,7 @@ function registerIpcHandlers() {
 
   // ------------------------------------------------------------------ settings
   ipcMain.on('settings:close', () => windows.getSettings()?.close());
+  ipcMain.on('settings:look', (_e, patch, save) => setLook(patch || {}, { save: Boolean(save) }));
   ipcMain.on('settings:open-config', () => shell.openPath(config.file()));
 
   ipcMain.handle('settings:get', async () => {
@@ -842,6 +853,7 @@ function registerIpcHandlers() {
       commandcodeapi.listModels(cfg.commandCodeApi).catch(() => []),
     ]);
     return {
+      look: config.overlayLook(),
       hotkeys: cfg.hotkeys,
       defaults: config.DEFAULTS.hotkeys,
       provider: cfg.provider,

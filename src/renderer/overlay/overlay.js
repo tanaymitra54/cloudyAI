@@ -50,6 +50,9 @@ const { render, splitAnswer } = window.CloudyRender;
 // something to read. Past the configured height the body scrolls instead.
 const tallest = Number(new URLSearchParams(location.search).get('max')) || 680;
 panelEl.style.maxHeight = `${Math.min(tallest, screen.availHeight - 80)}px`;
+const setTextSize = (px) => document.documentElement.style.setProperty('--size', `${px}px`);
+setTextSize(Number(new URLSearchParams(location.search).get('size')) || 15);
+window.tanay.onTextSize(setTextSize);
 new ResizeObserver(() => window.tanay.resize(Math.ceil(panelEl.getBoundingClientRect().height))).observe(panelEl);
 
 // Scroll position is left alone here: the first sentence is what gets read, so

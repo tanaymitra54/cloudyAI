@@ -112,7 +112,11 @@ Recording. After a rebuild the old row can be deleted with the **−** button.
 ## Settings
 
 Click the sliders button in the panel's toolbar, or *Settings…* in the menu-bar menu.
-Changes apply immediately — no restart.
+Save applies changes at once, without a restart.
+
+- **Overlay** — **opacity** (30 to 100%) and **text size** (12 to 24 px) of answers and
+  the transcript. Both change the live panel as you drag and need no Save. `⌘⌥[` and
+  `⌘⌥]` change the opacity by 10% at any time.
 
 - **Shortcuts** — click a binding, press the new combination, Save. Escape cancels.
   At least one modifier is required so a plain letter can't hijack normal typing.
@@ -163,6 +167,7 @@ thing.
 | `⌘⇧A` | show / hide the overlay |
 | `⌘⇧L` | start / stop listening |
 | `⌘⇧R` | clear the conversation |
+| `⌘⌥[` / `⌘⌥]` | make the panel more see-through / more solid |
 | `⌘⇧↵` | answer the last thing said, no question check |
 
 The panel is one floating bar: type at the top, tools at the bottom. It is about
@@ -380,7 +385,7 @@ in [docs/benchmark.md](docs/benchmark.md).
                   "silenceMs": 300, "unsureSilenceMs": 500, "openSilenceMs": 1000,
                   "earlyDecodeMs": 200, "minSpeechMs": 250, "maxSegmentMs": 28000,
                   "partialEveryMs": 350, "partialTailMs": 14500 },
-  "overlay": { "width": 690, "height": 680, "opacity": 1 },  // height is the most it grows to
+  "overlay": { "width": 690, "height": 680, "opacity": 1, "fontSize": 15 },  // height is the most it grows to
   "profile": "interview",            // interview | sales | generic
   "resumePath": ""                   // absolute path to a .txt/.md resume, optional
 }

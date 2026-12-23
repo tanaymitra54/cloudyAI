@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('tanay', {
   onStatus: (cb) => ipcRenderer.on('tanay:status', (_e, s) => cb(s)),
   onError: (cb) => ipcRenderer.on('tanay:error', (_e, message) => cb(message)),
   onMeta: (cb) => ipcRenderer.on('tanay:meta', (_e, meta) => cb(meta)),
+  onTextSize: (cb) => ipcRenderer.on('tanay:text-size', (_e, px) => cb(px)),
   onShot: (cb) => ipcRenderer.on('tanay:shot', (_e, payload) => cb(payload)),
   onSendRequest: (cb) => ipcRenderer.on('tanay:send', () => cb()),
   answer: () => ipcRenderer.send('tanay:answer'),

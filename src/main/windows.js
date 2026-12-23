@@ -115,11 +115,11 @@ function createOverlay() {
   });
 
   overlay.loadFile(path.join(__dirname, '..', 'renderer', 'overlay', 'index.html'), {
-    query: { max: String(cfg.height) },
+    query: { max: String(cfg.height), size: String(config.overlayLook().fontSize) },
   });
   pinOnTop(overlay);
   startTopWatchdog(overlay, cfg.keepOnTopMs);
-  overlay.setOpacity(cfg.opacity ?? 1);
+  overlay.setOpacity(config.overlayLook().opacity);
 
   overlayWanted = true;
   overlay.once('ready-to-show', () => overlay.showInactive());
@@ -129,6 +129,15 @@ function createOverlay() {
     overlay = null;
   });
   return overlay;
+}
+
+/** Show an opacity and text size on the live panel, and in Settings if it is open. */
+function applyLook(look) {
+  if (overlay && !overlay.isDestroyed()) {
+    overlay.setOpacity(look.opacity);
+    overlay.webContents.send('tanay:text-size', look.fontSize);
+  }
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('settings:look', look);
 }
 
 /** Fit the overlay to its content. It grows downwards, and moves up only when
@@ -235,16 +244,19 @@ function createSettings() {
   }
 
   settingsWin = new BrowserWindow({
-    width: 560,
-    height: 780,
-    minHeight: 400,
+    width: 760,
+    height: 620,
+    minWidth: 640,
+    minHeight: 440,
     title: 'StackyAI settings',
     resizable: true,
     minimizable: true,
     maximizable: false,
     fullscreenable: false,
     show: false,
-    backgroundColor: '#16171b',
+    backgroundColor: '#14191a',
+    // The sidebar runs up behind the window buttons on macOS.
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset' } : { autoHideMenuBar: true }),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'settings.js'),
       contextIsolation: true,
@@ -533,6 +545,7 @@ function stopCornerTrigger() {
 
 module.exports = {
   createOverlay,
+  applyLook,
   createCapture,
   createSystemCapture,
   createSettings,

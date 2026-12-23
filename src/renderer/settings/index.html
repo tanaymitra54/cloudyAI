@@ -1,130 +1,152 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>StackyAI settings</title>
     <link rel="stylesheet" href="settings.css" />
   </head>
   <body>
-    <header>
-      <h1>StackyAI settings</h1>
-      <p class="sub">Changes apply immediately — no restart.</p>
-    </header>
+    <nav aria-label="Settings">
+      <button type="button" data-pane="pane-overlay" aria-current>
+        <svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3.5" width="14" height="11" rx="2.5" /><path d="M2 7.5h14" /></svg>Overlay
+      </button>
+      <button type="button" data-pane="pane-shortcuts">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><rect x="1.5" y="4.5" width="15" height="9" rx="2" /><path d="M4.5 7.5h.01M7.5 7.5h.01M10.5 7.5h.01M13.5 7.5h.01M6 10.5h6" /></svg>Shortcuts
+      </button>
+      <button type="button" data-pane="pane-listening">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 7.5v3M5.75 5v8M9 2.5v13M12.25 5v8M15.5 7.5v3" /></svg>Listening
+      </button>
+      <button type="button" data-pane="pane-answers">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h7" /></svg>Answers
+      </button>
+      <button type="button" data-pane="pane-you">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M10.5 2H5.5A1.5 1.5 0 0 0 4 3.5v11A1.5 1.5 0 0 0 5.5 16h7a1.5 1.5 0 0 0 1.5-1.5v-9zM10.5 2v3.5H14M6.5 9h5M6.5 12h3.5" /></svg>CV and job
+      </button>
+      <button type="button" id="config" class="file">Open config.json</button>
+    </nav>
 
-    <section>
-      <h2>Shortcuts</h2>
-      <div id="shortcuts"></div>
-      <p class="hint">Click a shortcut, then press the new combination. Escape cancels. At least one modifier is required.</p>
-    </section>
-
-    <section>
-      <h2>Transcription</h2>
-      <label class="row">
-        <span>Engine</span>
-        <select id="sttEngine">
-          <option value="parakeet">Underdog Bark 3.0 Clean — English, Neural Engine (fast)</option>
-          <option value="qwen">Qwen3-ASR 0.6B 8-bit — Hindi, Hinglish &amp; English</option>
-          <option value="whisper">whisper.cpp — local fallback</option>
-        </select>
-      </label>
-      <label class="row" id="sttLanguageRow" hidden>
-        <span>Qwen language</span>
-        <select id="sttLanguage">
-          <option value="auto">Auto — detects Hindi / English / Hinglish</option>
-          <option value="hi">Hindi</option>
-          <option value="en">English</option>
-        </select>
-      </label>
-      <label class="row">
-        <span>Audio sources</span>
-        <span class="source-list">
-          <label class="check"><input type="checkbox" id="captureSystem" /> Other side — system audio (the call output)</label>
-          <label class="check"><input type="checkbox" id="captureMic" /> My voice — microphone</label>
-        </span>
-      </label>
-      <label class="row" id="sttModelRow">
-        <span>Whisper model</span>
-        <select id="sttModel"></select>
-      </label>
-      <p class="hint">Both sources can run at once: the conversation shows <b>you</b> on the left and <b>system</b> audio on the right. System audio needs Screen &amp; System Audio Recording permission; your voice needs Microphone permission. The Bark model stays loaded, so a question decodes in well under a second.</p>
-    </section>
-
-    <section>
-      <h2>Answering</h2>
-      <label class="row">
-        <span>Provider</span>
-        <select id="provider">
-          <option value="opencode-go">opencode-go (direct API)</option>
-          <option value="commandcode-api">commandcode API (direct)</option>
-          <option value="deepseek">deepseek</option>
-          <option value="opencode">opencode CLI</option>
-          <option value="commandcode">commandcode CLI</option>
-        </select>
-      </label>
-      <label class="row">
-        <span>Model</span>
-        <select id="model"></select>
-      </label>
-      <label class="row">
-        <span>Screenshot model</span>
-        <select id="visionModel"></select>
-      </label>
-      <p class="hint" id="visionHint">Screenshots need a model that can see images. Auto picks a vision model for the provider; a text-only model would invent what is on screen.</p>
-      <label class="row">
-        <span>API key</span>
-        <input id="apiKey" type="password" spellcheck="false" autocomplete="off" />
-      </label>
-      <p class="hint" id="keyHint">Leave blank to keep the stored key.</p>
-    </section>
-
-    <section>
-      <h2>Session context</h2>
-      <p class="hint top">Applies to every answer in this session — speech, typed and screenshot questions.</p>
-
-      <label class="block">
-        <span>Custom instructions <em>(system prompt)</em></span>
-        <textarea id="sessionPrompt" rows="3" spellcheck="false"
-          placeholder="e.g. I am interviewing for a Staff Backend Engineer role at Stripe. Answer as me, in the first person, with at most three bullets. Prefer Go and Postgres examples."></textarea>
-      </label>
-
-      <div class="doc-row">
-        <div class="doc-head">
-          <span>CV</span>
-          <span class="doc-file" id="resumeFile">No file</span>
+    <main>
+      <section id="pane-overlay">
+        <h1>Overlay</h1>
+        <!-- The same text over a light and a dark window: too see-through shows here first. -->
+        <div class="stage" aria-hidden="true">
+          <div class="behind light"><p>Agenda for the call. Introductions, then the system design round.</p><p>Notes are shared with everyone after the meeting ends.</p><p>Please keep your camera on during the interview.</p></div>
+          <div class="behind dark"><p>const queue = new Queue();</p><p>queue.push({ id: 7, retries: 0 });</p><p>await queue.drain();</p></div>
+          <div class="sample" id="sample">
+            <p class="lead">I’d use a composite index when queries filter on both columns.</p>
+            <p>Put the column you match exactly first.</p>
+          </div>
         </div>
-        <div class="doc-actions">
-          <button id="resumePick" class="mini">Upload PDF or text…</button>
-          <button id="resumeClear" class="mini ghost" hidden>Remove</button>
-        </div>
-      </div>
-      <p class="hint" id="resumeHint">The model answers using your real experience. PDF, .txt or .md.</p>
 
-      <div class="doc-row">
-        <div class="doc-head">
-          <span>Job description</span>
-          <span class="doc-file" id="jdFile">No file</span>
+        <div class="row">
+          <label for="opacity">Opacity<small>Below about 70%, text behind the overlay gets in the way</small></label>
+          <span class="slide"><input type="range" id="opacity" min="30" max="100" step="5" /><output id="opacityValue" for="opacity"></output></span>
         </div>
-        <div class="doc-actions">
-          <button id="jdPick" class="mini">Upload PDF or text…</button>
-          <button id="jdClear" class="mini ghost" hidden>Remove</button>
+        <div class="row">
+          <label for="textSize">Text size<small>Answers, code and the transcript</small></label>
+          <span class="slide"><input type="range" id="textSize" min="12" max="24" step="1" /><output id="textSizeValue" for="textSize"></output></span>
         </div>
-      </div>
-      <label class="block">
-        <span>…or paste it</span>
-        <textarea id="jdText" rows="3" spellcheck="false"
-          placeholder="Paste the job posting here — responsibilities, required skills, the team."></textarea>
-      </label>
-      <p class="hint" id="jdHint">Answers are angled toward this role. An uploaded file wins over the pasted text.</p>
-    </section>
+        <p class="hint">Both change the overlay as you drag, no Save needed.<span id="opacityKeys"></span></p>
+      </section>
 
-    <div id="status" class="status"></div>
+      <section id="pane-shortcuts" hidden>
+        <h1>Shortcuts</h1>
+        <p class="hint top">Click a shortcut and press the new keys. Each one needs a modifier key. Escape cancels.</p>
+        <div id="shortcuts"></div>
+        <button type="button" id="reset" class="after">Restore default shortcuts</button>
+      </section>
+
+      <section id="pane-listening" hidden>
+        <h1>Listening</h1>
+        <div class="row top">
+          <span id="sourcesLabel">Listen to<small>Both can run at once, each with its own label</small></span>
+          <span class="source-list" role="group" aria-labelledby="sourcesLabel">
+            <label class="check"><input type="checkbox" id="captureSystem" /><span>The other side<small>Needs Screen &amp; System Audio Recording permission</small></span></label>
+            <label class="check"><input type="checkbox" id="captureMic" /><span>My microphone<small>Needs Microphone permission</small></span></label>
+          </span>
+        </div>
+        <div class="row">
+          <label for="sttEngine">Speech engine<small>Runs on this computer</small></label>
+          <select id="sttEngine">
+            <option value="parakeet">Bark 3.0 Clean: English, fastest</option>
+            <option value="qwen">Qwen3-ASR 0.6B: Hindi, Hinglish, English</option>
+            <option value="whisper">whisper.cpp: fallback</option>
+          </select>
+        </div>
+        <div class="row" id="sttLanguageRow" hidden>
+          <label for="sttLanguage">Language</label>
+          <select id="sttLanguage">
+            <option value="auto">Detect Hindi, English or Hinglish</option>
+            <option value="hi">Hindi</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <div class="row" id="sttModelRow">
+          <label for="sttModel">Whisper model</label>
+          <select id="sttModel"></select>
+        </div>
+      </section>
+
+      <section id="pane-answers" hidden>
+        <h1>Answers</h1>
+        <div class="row">
+          <label for="provider">Provider</label>
+          <select id="provider">
+            <option value="opencode-go">OpenCode Go</option>
+            <option value="commandcode-api">Command Code API</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="opencode">OpenCode CLI</option>
+            <option value="commandcode">Command Code CLI</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="apiKey">API key<small id="keyHint">Leave blank to keep the stored key.</small></label>
+          <input id="apiKey" type="password" spellcheck="false" autocomplete="off" aria-describedby="keyHint" />
+        </div>
+        <div class="row">
+          <label for="model">Model</label>
+          <select id="model"></select>
+        </div>
+        <div class="row">
+          <label for="visionModel">Screenshot model<small id="visionHint"></small></label>
+          <select id="visionModel" aria-describedby="visionHint"></select>
+        </div>
+      </section>
+
+      <section id="pane-you" hidden>
+        <h1>CV and job</h1>
+        <p class="hint top">Used in every answer: spoken, typed and screenshot questions.</p>
+
+        <div class="row">
+          <span>CV<small id="resumeHint"></small></span>
+          <span class="doc">
+            <span class="doc-file" id="resumeFile">No file</span>
+            <button type="button" id="resumePick">Choose file…</button>
+            <button type="button" id="resumeClear" class="quiet" hidden>Remove</button>
+          </span>
+        </div>
+        <div class="row">
+          <span>Job description<small id="jdHint"></small></span>
+          <span class="doc">
+            <span class="doc-file" id="jdFile">No file</span>
+            <button type="button" id="jdPick">Choose file…</button>
+            <button type="button" id="jdClear" class="quiet" hidden>Remove</button>
+          </span>
+        </div>
+        <textarea id="jdText" rows="4" spellcheck="false" aria-label="Job description text"
+          placeholder="Or paste the job posting here"></textarea>
+
+        <label class="block" for="sessionPrompt">Your instructions<small>Added to the built-in rules for every answer</small></label>
+        <textarea id="sessionPrompt" rows="4" spellcheck="false"
+          placeholder="For example: I am interviewing for a staff backend role. At most three bullets. Prefer Go and Postgres examples."></textarea>
+      </section>
+    </main>
 
     <footer>
-      <button id="reset" class="ghost">Reset shortcuts</button>
-      <button id="config" class="ghost">Open config.json</button>
-      <span class="grow"></span>
-      <button id="save" class="primary">Save</button>
-      <button id="close" class="ghost">Close</button>
+      <div id="status" class="status" role="status"></div>
+      <button type="button" id="close" class="quiet">Close</button>
+      <button type="button" id="save" class="primary">Save</button>
     </footer>
     <script src="settings.js"></script>
   </body>

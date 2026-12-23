@@ -6,8 +6,10 @@ const ACTIONS = [
   ['screenshot', 'Screenshot the active screen'],
   ['send', 'Send text + screenshots'],
   ['toggleListening', 'Start / stop listening'],
-  ['toggleOverlay', 'Show / hide panel'],
-  ['clear', 'Clear transcript'],
+  ['toggleOverlay', 'Show / hide overlay'],
+  ['fadeOverlay', 'Make overlay more see-through'],
+  ['solidOverlay', 'Make overlay more solid'],
+  ['clear', 'Clear conversation'],
 ];
 
 // macOS draws shortcuts as symbols; Windows and Linux spell the modifiers out.
@@ -58,6 +60,55 @@ const statusEl = document.getElementById('status');
 let state = { hotkeys: {}, defaults: {}, models: {}, provider: 'opencode-go', visionModel: '', session: {} };
 let recording = null; // action currently capturing keys
 
+// ------------------------------------------------------------------- panes
+const tabs = [...document.querySelectorAll('[data-pane]')];
+function showPane(name) {
+  for (const tab of tabs) {
+    const on = tab.dataset.pane === name;
+    tab.toggleAttribute('aria-current', on);
+    document.getElementById(tab.dataset.pane).hidden = !on;
+  }
+  document.querySelector('main').scrollTop = 0;
+}
+for (const tab of tabs) tab.addEventListener('click', () => showPane(tab.dataset.pane));
+
+// ----------------------------------------------------------------- overlay
+// These two act on the real panel while they move, so they need no Save.
+const opacityEl = document.getElementById('opacity');
+const textSizeEl = document.getElementById('textSize');
+
+function paintLook({ opacity, fontSize }) {
+  opacityEl.value = Math.round(opacity * 100);
+  textSizeEl.value = fontSize;
+  document.getElementById('opacityValue').textContent = `${opacityEl.value}%`;
+  document.getElementById('textSizeValue').textContent = `${fontSize} px`;
+  for (const el of [opacityEl, textSizeEl]) {
+    el.style.setProperty('--fill', `${((el.value - el.min) / (el.max - el.min)) * 100}%`);
+  }
+  const sample = document.getElementById('sample');
+  sample.style.opacity = opacity;
+  sample.style.fontSize = `${fontSize}px`;
+}
+
+const chosenLook = () => ({ opacity: opacityEl.value / 100, fontSize: Number(textSizeEl.value) });
+for (const el of [opacityEl, textSizeEl]) {
+  el.addEventListener('input', () => {
+    paintLook(chosenLook());
+    window.tanaySettings.look(chosenLook(), false);
+  });
+  el.addEventListener('change', () => window.tanaySettings.look(chosenLook(), true));
+}
+// The shortcuts change opacity too, possibly while this window is open.
+window.tanaySettings.onLook(paintLook);
+
+function markUnsaved() {
+  statusEl.className = 'status';
+  statusEl.textContent = 'Not saved yet';
+}
+document.querySelector('main').addEventListener('input', (event) => {
+  if (event.target !== opacityEl && event.target !== textSizeEl) markUnsaved();
+});
+
 /**
  * Show which CV / job description is loaded. A file is the source of truth, so
  * the pasted box is hidden while one is attached — otherwise it is not obvious
@@ -71,8 +122,8 @@ function renderDocuments() {
   resumeFileEl.className = `doc-file${resumeName ? '' : ' empty'}`;
   resumeClearEl.hidden = !resumeName;
   resumeHintEl.textContent = resumeName
-    ? `Answers use this CV — ${session.resumeChars || 0} characters of text read.`
-    : 'The model answers using your real experience. PDF, .txt or .md.';
+    ? `${session.resumeChars || 0} characters read`
+    : 'Answers use your real experience. PDF, .txt or .md';
 
   const jdName = session.jobDescriptionFile || '';
   jdFileEl.textContent = jdName || 'No file';
@@ -83,8 +134,8 @@ function renderDocuments() {
   jdTextEl.hidden = Boolean(jdName);
   jdTextEl.value = jdName ? '' : session.jobDescriptionText || '';
   jdHintEl.textContent = jdName
-    ? `Answers target this posting — ${session.jobDescriptionChars || 0} characters of text read.`
-    : 'Answers are angled toward this role. Paste the posting, or upload a PDF.';
+    ? `${session.jobDescriptionChars || 0} characters read`
+    : 'Answers are aimed at this role. PDF, .txt, .md or pasted';
 }
 
 /** Uploads apply immediately (no Save needed) and re-render the document rows. */
@@ -143,6 +194,8 @@ function pretty(accelerator) {
 
 function renderShortcuts() {
   shortcutsEl.innerHTML = '';
+  const [fade, solid] = [state.hotkeys.fadeOverlay, state.hotkeys.solidOverlay].map(pretty);
+  document.getElementById('opacityKeys').textContent = fade && solid ? ` During a call, ${fade} and ${solid} change the opacity.` : '';
   for (const [action, label] of ACTIONS) {
     const row = document.createElement('div');
     row.className = 'shortcut-row';
@@ -175,7 +228,9 @@ function acceleratorFromEvent(event) {
   if (event.shiftKey) mods.push('Shift');
   if (!mods.length) return null;
 
-  const k = event.key;
+  // With Option held, macOS reports the typed character (“ for ⌥[), so read the key itself.
+  const physical = { BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Backslash: '\\', Backquote: '`' };
+  const k = event.altKey ? physical[event.code] || event.code.replace(/^(Key|Digit)/, '') : event.key;
   let key = null;
   if (/^[a-z]$/i.test(k)) key = k.toUpperCase();
   else if (/^[0-9]$/.test(k)) key = k;
@@ -213,8 +268,7 @@ window.addEventListener('keydown', (event) => {
 
   state.hotkeys[recording] = accelerator;
   recording = null;
-  statusEl.className = 'status';
-  statusEl.textContent = '';
+  markUnsaved();
   renderShortcuts();
 });
 
@@ -311,7 +365,7 @@ function syncVisionField() {
   visionModelEl.value = chosen;
 
   visionHintEl.textContent = auto
-    ? 'Screenshots are sent to this model. Auto uses the provider vision model; a text-only model would invent what is on screen.'
+    ? 'Must be able to read images'
     : 'This provider has no vision model. Screenshots will ask you to switch provider or set one here.';
 }
 
@@ -352,7 +406,7 @@ document.getElementById('reset').addEventListener('click', () => {
   state.hotkeys = { ...state.defaults };
   renderShortcuts();
   statusEl.className = 'status';
-  statusEl.textContent = 'Shortcuts reset to defaults — press Save to apply.';
+  statusEl.textContent = 'Defaults restored. Save to apply them.';
 });
 
 document.getElementById('config').addEventListener('click', () => window.tanaySettings.openConfig());
@@ -387,10 +441,12 @@ document.getElementById('save').addEventListener('click', async () => {
 
   if (result.failures && result.failures.length) {
     statusEl.className = 'status error';
-    statusEl.textContent = result.failures.map((f) => `${f.action} (${pretty(f.accelerator)}) — ${f.reason}`).join('\n');
+    statusEl.textContent = `Saved, but some shortcuts are not active\n${result.failures
+      .map((f) => `${(ACTIONS.find(([id]) => id === f.action) || [])[1] || f.action} (${pretty(f.accelerator)}): ${f.reason}`)
+      .join('\n')}`;
   } else {
     statusEl.className = 'status';
-    statusEl.textContent = 'Saved. Shortcuts are live.';
+    statusEl.textContent = 'Saved';
   }
   if (result.models) state.models = { ...state.models, ...result.models };
   if (result.hasKey) state.hasKey = result.hasKey;
@@ -414,6 +470,7 @@ document.getElementById('save').addEventListener('click', async () => {
 (async () => {
   const loaded = await window.tanaySettings.get();
   state = { ...state, ...loaded, hotkeys: { ...loaded.hotkeys } };
+  if (loaded.look) paintLook(loaded.look);
   providerEl.value = loaded.provider;
   sessionPromptEl.value = loaded.session?.prompt || '';
   renderDocuments();
