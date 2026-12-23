@@ -61,6 +61,7 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "StackyAI listens to the meeting audio so it can transcribe it on-device with CloudyVoice.",
         "NSScreenCaptureUsageDescription": "StackyAI needs screen access to capture system audio from calls.",
+        "NSAudioCaptureUsageDescription": "StackyAI captures system audio so it can transcribe calls on-device with CloudyVoice.",
         "LSUIElement": true
       }
     },

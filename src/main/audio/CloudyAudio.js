@@ -14,15 +14,26 @@ const fs = require('fs');
  * Events: 'audio' (Int16Array), 'error' (message), 'started', 'stopped'
  */
 class CloudyAudio extends EventEmitter {
-  constructor({ bin } = {}) {
+  constructor({ bin, logPath } = {}) {
     super();
     this.bin = bin || '';
+    this.logPath = logPath || '';
     this.child = null;
     this.active = false;
     this.stopping = false;
     this.restartTimer = null;
     this.stderrTail = '';
     this.frames = 0;
+  }
+
+  writeLog(chunk) {
+    if (!this.logPath) return;
+    try {
+      fs.mkdirSync(require('path').dirname(this.logPath), { recursive: true });
+      fs.appendFileSync(this.logPath, `[${new Date().toISOString()}] ${chunk}`);
+    } catch {
+      /* logging must never break capture */
+    }
   }
 
   check() {
@@ -90,6 +101,7 @@ class CloudyAudio extends EventEmitter {
 
     child.stderr.on('data', (chunk) => {
       this.stderrTail = (this.stderrTail + chunk.toString()).slice(-2000);
+      this.writeLog(chunk.toString());
     });
 
     child.on('error', (err) => {
@@ -98,6 +110,7 @@ class CloudyAudio extends EventEmitter {
 
     child.on('close', (code, signal) => {
       this.child = null;
+      if (this.logPath) this.writeLog(`child exited code=${code} signal=${signal}\n`);
       if (this.stopping || !this.active) {
         this.active = false;
         this.emit('stopped');

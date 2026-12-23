@@ -1183,7 +1183,7 @@ async function startListening() {
           themVoice = ensureVoice('them', cfg.cloudyvoice);
           if (themVoice.start()) {
             if (!systemAudio) {
-              systemAudio = new CloudyAudio({ bin: audioBin });
+              systemAudio = new CloudyAudio({ bin: audioBin, logPath: path.join(app.getPath('logs'), 'cloudy-audio.log') });
               systemAudio.on('audio', (pcm) => {
                 if (listening) themVoice?.push(pcm);
               });
@@ -1674,7 +1674,7 @@ async function runDiagnosticModes() {
           app.quit();
           return;
         }
-        const capture = new CloudyAudio({ bin });
+        const capture = new CloudyAudio({ bin, logPath: path.join(app.getPath('logs'), 'cloudy-audio.log') });
         let frames = 0;
         let samples = 0;
         let sumSq = 0;
