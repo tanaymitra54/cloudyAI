@@ -9,22 +9,26 @@
     <div class="panel">
       <header class="bar">
         <span class="dot" id="dot"></span>
-        <span class="label" id="status">idle</span>
+        <span class="label" id="status" aria-live="polite">idle</span>
         <span class="grow"></span>
-        <button id="listen" title="Start / stop listening (⌘⇧L)">listen</button>
-        <button id="shot" title="Screenshot of the active screen — queues a preview (⌘⇧S)">📷</button>
-        <button id="clear" title="Clear conversation (⌘⇧R)">clear</button>
-        <button id="settings" title="Settings">⚙</button>
-        <button id="hide" title="Hide overlay (⌘⇧A)">×</button>
+        <button type="button" id="listen" title="Start / stop listening (⌘⇧L)" aria-label="Start or stop listening">listen</button>
+        <button type="button" id="shot" title="Screenshot of the active screen — queues a preview (⌘⇧S)" aria-label="Capture screenshot">📷</button>
+        <button type="button" id="clear" title="Clear conversation (⌘⇧R)" aria-label="Clear conversation">clear</button>
+        <button type="button" id="settings" title="Settings" aria-label="Settings">⚙</button>
+        <button type="button" id="hide" title="Hide overlay (⌘⇧A)" aria-label="Hide overlay">×</button>
       </header>
 
       <div class="panes">
-        <!-- Left: the live conversation, chat-style. The other side is on the
-             left, you are on the right, exactly like a messaging app. -->
+        <!-- Left: the live conversation, chat-style. Your microphone is on the
+             left, system audio is on the right, so you can scan who said what
+             at a glance during a call. -->
         <section class="convo">
           <div class="pane-head">
             <span>Live conversation</span>
-            <span class="legend"><i class="sw them"></i>them <i class="sw me"></i>you</span>
+            <span class="legend">
+              <span class="leg"><i class="sw me"></i>you</span>
+              <span class="leg"><i class="sw them"></i>system</span>
+            </span>
           </div>
           <div class="transcript" id="transcript"></div>
           <div class="live" id="caption" hidden></div>
@@ -40,8 +44,8 @@
             <p class="hint">Waiting for a question…</p>
           </div>
           <div class="actions" id="actions" hidden>
-            <button id="micSettings">Open microphone settings</button>
-            <button id="screenSettings">Open screen recording settings</button>
+            <button type="button" id="micSettings">Open microphone settings</button>
+            <button type="button" id="screenSettings">Open screen recording settings</button>
           </div>
           <div class="shots" id="shots" hidden></div>
           <div class="composer">
@@ -51,7 +55,7 @@
               autocomplete="off"
               placeholder="Type a question — ⏎ or ⌘↵ to send (⌘⇧S for a screenshot)"
             ></textarea>
-            <button id="send" title="Send text + screenshots (⌘↵)">↵</button>
+            <button type="button" id="send" title="Send text + screenshots (⌘↵)" aria-label="Send">↵</button>
           </div>
         </section>
       </div>
@@ -60,7 +64,7 @@
     </div>
     <div class="lightbox" id="lightbox" hidden>
       <img id="lightboxImg" alt="Screenshot preview" />
-      <button id="lightboxClose" title="Close preview (Esc)">×</button>
+      <button type="button" id="lightboxClose" title="Close preview (Esc)">×</button>
     </div>
     <script src="render.js"></script>
     <script src="overlay.js"></script>

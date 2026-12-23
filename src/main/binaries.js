@@ -48,8 +48,9 @@ function resolveBin(bin, knownDirs = defaultBinDirs()) {
  */
 function resolveEarBin() {
   const cfg = config.load().cloudyvoice;
-  if (cfg.parakeetBin && fs.existsSync(cfg.parakeetBin)) return cfg.parakeetBin;
-
+  // The helper shipped in the app that is running now always wins. A config
+  // written by an installed copy must not point a dev build at /Applications
+  // (or the other way round): its helpers carry a different code identity.
   if (process.resourcesPath) {
     const bundled = path.join(process.resourcesPath, 'cloudy-ear');
     if (fs.existsSync(bundled)) return bundled;
@@ -57,20 +58,37 @@ function resolveEarBin() {
 
   const dev = path.join(app.getAppPath(), 'native', 'CloudyEar', '.build', 'release', 'CloudyEar');
   if (fs.existsSync(dev)) return dev;
+
+  if (cfg.parakeetBin && fs.existsSync(cfg.parakeetBin)) return cfg.parakeetBin;
   return '';
 }
 
 /** Where the system-audio helper lives (bundled copy or the SwiftPM build). */
 function resolveAudioBin() {
   const cfg = config.load().cloudyvoice;
-  if (cfg.audioBin && fs.existsSync(cfg.audioBin)) return cfg.audioBin;
-
   if (process.resourcesPath) {
     const bundled = path.join(process.resourcesPath, 'cloudy-audio');
     if (fs.existsSync(bundled)) return bundled;
   }
 
   const dev = path.join(app.getAppPath(), 'native', 'CloudyAudio', '.build', 'release', 'CloudyAudio');
+  if (fs.existsSync(dev)) return dev;
+
+  if (cfg.audioBin && fs.existsSync(cfg.audioBin)) return cfg.audioBin;
+  return '';
+}
+
+/** The Qwen worker script: packaged copy or the repo copy in dev. */
+function resolveQwenWorker() {
+  const cfg = config.load().cloudyvoice;
+  if (cfg.qwenWorker && fs.existsSync(cfg.qwenWorker)) return cfg.qwenWorker;
+
+  if (process.resourcesPath) {
+    const bundled = path.join(process.resourcesPath, 'qwen', 'worker.py');
+    if (fs.existsSync(bundled)) return bundled;
+  }
+
+  const dev = path.join(app.getAppPath(), 'native', 'qwen', 'worker.py');
   if (fs.existsSync(dev)) return dev;
   return '';
 }
@@ -100,5 +118,6 @@ module.exports = {
   resolveBin,
   resolveEarBin,
   resolveAudioBin,
+  resolveQwenWorker,
   resolveMouseBin,
 };

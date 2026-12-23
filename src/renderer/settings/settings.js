@@ -39,6 +39,8 @@ const keyHintEl = document.getElementById('keyHint');
 const sttModelEl = document.getElementById('sttModel');
 const sttModelRowEl = document.getElementById('sttModelRow');
 const sttEngineEl = document.getElementById('sttEngine');
+const sttLanguageEl = document.getElementById('sttLanguage');
+const sttLanguageRowEl = document.getElementById('sttLanguageRow');
 const captureSystemEl = document.getElementById('captureSystem');
 const captureMicEl = document.getElementById('captureMic');
 const sessionPromptEl = document.getElementById('sessionPrompt');
@@ -273,11 +275,11 @@ const AUTO_VISION = {
   'opencode-go': 'gemini-4-argon',
 };
 
-// The Whisper model row only applies to the whisper.cpp engine. Leaving it
-// visible while the Bark engine runs made the panel look like it was still
-// choosing a whisper model, so hide it unless whisper is actually selected.
+// Each row only applies to its own engine: Whisper's GGML picker for
+// whisper.cpp, the language hint for Qwen. Hide the rest.
 function syncSttModelRow() {
   sttModelRowEl.hidden = sttEngineEl.value !== 'whisper';
+  sttLanguageRowEl.hidden = sttEngineEl.value !== 'qwen';
 }
 
 function syncVisionField() {
@@ -372,6 +374,7 @@ document.getElementById('save').addEventListener('click', async () => {
       captureSystem: captureSystemEl.checked,
       captureMic: captureMicEl.checked,
       modelPath: sttModelEl.value,
+      qwenLanguage: sttLanguageEl.value,
     },
     sessionPrompt: sessionPromptEl.value,
     jobDescriptionText: jdTextEl.value,
@@ -415,14 +418,25 @@ document.getElementById('save').addEventListener('click', async () => {
   sessionPromptEl.value = loaded.session?.prompt || '';
   renderDocuments();
 
-  // Populate the recogniser list from the models actually present on disk.
-  // Bark is a macOS/Neural Engine helper, so it is not offered elsewhere.
+  // Populate the recogniser list from the helpers actually present on disk.
+  // Bark and Qwen are macOS/Apple Silicon engines, so they are not offered elsewhere.
   if (!IS_MAC) {
     sttEngineEl.querySelector('option[value="parakeet"]')?.remove();
+    sttEngineEl.querySelector('option[value="qwen"]')?.remove();
     sttEngineEl.value = 'whisper';
   } else {
-    sttEngineEl.value = loaded.transcription?.engine === 'whisper' ? 'whisper' : 'parakeet';
+    const engine = loaded.transcription?.engine;
+    sttEngineEl.value = ['whisper', 'qwen', 'parakeet'].includes(engine) ? engine : 'parakeet';
+    if (!loaded.transcription?.qwenAvailable) {
+      const opt = sttEngineEl.querySelector('option[value="qwen"]');
+      if (opt) opt.textContent = 'Qwen3-ASR 0.6B — not installed (run npm run setup:qwen)';
+      if (!loaded.transcription?.qwenReady && sttEngineEl.value === 'qwen') {
+        // Keep the saved choice visible; the app reports the setup command if
+        // the model is missing when listening starts.
+      }
+    }
   }
+  sttLanguageEl.value = loaded.transcription?.qwenLanguage || 'auto';
   captureSystemEl.checked = loaded.transcription?.captureSystem !== false;
   captureMicEl.checked = loaded.transcription?.captureMic !== false;
   syncSttModelRow();

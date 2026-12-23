@@ -27,9 +27,9 @@ const DEFAULTS = {
     // .env over storing the key here.
     apiKey: '',
     baseUrl: 'https://api.commandcode.ai/provider/v1',
-    // Command Code's own default; many more chat models appear in the model
-    // picker once a key is set (GET /models).
-    model: 'deepseek/deepseek-v4-flash',
+    // Ultrafast tier of DeepSeek V4.1 Flash on Command Code's Provider API;
+    // many more chat models appear in the picker once a key is set (GET /models).
+    model: 'deepseek/deepseek-v4.1-flash-ultrafast',
   },
   deepseek: {
     // Prefer the DEEPSEEK_API_KEY env var / .env over storing it here.
@@ -53,6 +53,8 @@ const DEFAULTS = {
     // FluidAudio). English only, encoder on the Neural Engine, model stays in
     // memory. Bark 3.0 Clean is Bark 3.0 Plus post-trained to drop fillers,
     // false starts and repeated words. First use downloads ~0.45 GB once.
+    // 'qwen': Qwen3-ASR 0.6B 8-bit MLX (macOS, Apple Silicon) for Hindi,
+    // Hinglish and English. Runs through the Python/MLX worker; model ~836 MB.
     // 'whisper': the previous whisper.cpp CLI path. On Windows this is the
     // only engine and its binary ships inside the installer.
     engine: IS_MAC ? 'parakeet' : 'whisper',
@@ -67,6 +69,18 @@ const DEFAULTS = {
     source: 'system',
     parakeetBin: '', // empty = bundled helper, or native/CloudyEar/.build/release/CloudyEar in dev
     parakeetModelsDir: '', // empty = ~/Library/Application Support/FluidAudio/Models
+    // Qwen3-ASR (Hindi/Hinglish). Empty paths = the runtime/model provisioned
+    // by `npm run setup:qwen` under ~/Library/Application Support/StackyAI/qwen.
+    qwenPython: '',
+    qwenWorker: '',
+    qwenModelPath: '',
+    // 'auto' lets Qwen detect per utterance (also handles mixed Hinglish);
+    // 'hi' forces Hindi, 'en' forces English.
+    qwenLanguage: 'auto',
+    // Qwen streams live text itself; cap an utterance at 8 s so the accurate
+    // whole-utterance final cannot trail far behind the live caption.
+    qwenSilenceMs: 300,
+    qwenMaxSegmentMs: 8000,
     audioBin: '', // empty = bundled cloudy-audio, or native/CloudyAudio/.build/release in dev
     bin: 'whisper-cli',
     modelPath: '', // empty = <userData>/models/ggml-base.en.bin
@@ -74,13 +88,15 @@ const DEFAULTS = {
     threads: 4,
     beamSize: 5, // beam search on finals only
     preRollMs: 200, // audio kept before speech onset so the first word is not clipped
-    // 500 ms is the endpointing sweet spot with Bark: 700 ms made every
-    // question feel a beat late, 250 ms split sentences at natural breaths.
-    silenceMs: 500,
+    // 300 ms ends an utterance promptly without chopping sentences at natural
+    // breaths. (It was 500 ms, which made every question feel a beat late.)
+    silenceMs: 300,
     minSpeechMs: 250, // "Why?" is ~300 ms; 400 ms used to drop it entirely
     maxSegmentMs: 15000, // long interviewer questions must not be chopped
-    partialEveryMs: 900, // live-caption cadence while speaking
-    partialTailMs: 4500, // how much audio a live caption sees (shorter = cheaper, less final contention)
+    partialEveryMs: 350, // live-caption cadence while speaking
+    // Live caption window: long enough to include the whole question (a 4.5 s
+    // tail lost the start of long questions) while staying cheap to decode.
+    partialTailMs: 9000,
     // Biases decoding toward the vocabulary of technical interviews.
     initialPrompt:
       'Job interview conversation. Technical vocabulary: JavaScript, TypeScript, Python, SQL, API, REST, GraphQL, Kubernetes, Docker, microservices, latency, throughput, caching, Redis, Postgres, index, hash map, recursion, dynamic programming, time complexity, Big O, system design, load balancer, CI/CD, AWS.',
@@ -216,6 +232,16 @@ function load() {
     }
   }
 
+  // Move speech settings saved with the old, slower defaults to the current
+  // live-caption tuning. Without this, an existing config keeps 500 ms
+  // endpointing and a 900 ms caption cadence forever.
+  const savedVoice = onDisk.cloudyvoice;
+  if (savedVoice) {
+    if (savedVoice.silenceMs === 500) savedVoice.silenceMs = DEFAULTS.cloudyvoice.silenceMs;
+    if (savedVoice.partialEveryMs === 900) savedVoice.partialEveryMs = DEFAULTS.cloudyvoice.partialEveryMs;
+    if (savedVoice.partialTailMs === 4500) savedVoice.partialTailMs = DEFAULTS.cloudyvoice.partialTailMs;
+  }
+
   rawDisk = onDisk;
   cache = applyEnv(deepMerge(DEFAULTS, onDisk));
   // A config.json copied over from a Mac still says "parakeet". That helper
@@ -274,14 +300,14 @@ function findModel(fileName) {
  */
 function resolveModelPath() {
   const cfg = load().cloudyvoice;
-  if (cfg.modelPath) return cfg.modelPath;
+  if (cfg.modelPath && fs.existsSync(cfg.modelPath)) return cfg.modelPath;
   return findModel('ggml-base.en.bin');
 }
 
 /** Live captions can run the faster model; they only need to keep up with speech. */
 function resolvePartialModelPath() {
   const cfg = load().cloudyvoice;
-  if (cfg.partialModelPath) return cfg.partialModelPath;
+  if (cfg.partialModelPath && fs.existsSync(cfg.partialModelPath)) return cfg.partialModelPath;
   return findModel('ggml-base.en.bin');
 }
 

@@ -11,7 +11,7 @@
     "dev": "electron . --dev",
     "smoke": "electron . --smoke",
     "check:main": "node scripts/check-main.js",
-    "test": "node test/llm.test.js && node test/detection.test.js && node test/tray-icon.test.js && node test/pick.test.js && node test/overlay-render.test.js && node test/cloudyvoice-lifecycle.test.js",
+    "test": "node test/llm.test.js && node test/detection.test.js && node test/tray-icon.test.js && node test/pick.test.js && node test/session.test.js && node test/overlay-render.test.js && node test/cloudyvoice-lifecycle.test.js",
     "make-icon": "node scripts/make-icon.js",
     "test:stt": "node test/cloudyvoice.test.js",
     "test:e2e": "node test/e2e.test.js",
@@ -20,6 +20,7 @@
     "build:audio": "bash scripts/build-audio.sh",
     "build:whisper:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-whisper-win.ps1",
     "get-model": "node scripts/get-model.js",
+    "setup:qwen": "bash scripts/setup-qwen.sh",
     "dist": "npm run build:ear && npm run build:audio && electron-builder --mac --arm64",
     "dist:win": "electron-builder --win --x64 --publish never"
   },
@@ -51,6 +52,10 @@
         {
           "from": "native/CloudyAudio/.build/release/CloudyAudio",
           "to": "cloudy-audio"
+        },
+        {
+          "from": "native/qwen",
+          "to": "qwen"
         }
       ],
       "extendInfo": {

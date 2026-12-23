@@ -239,6 +239,57 @@ check('skip: missing ids are never skipped', () => {
   assert.strictEqual(shouldSkipAnswer({}), false);
 });
 
+// --- Unified session rows ------------------------------------------------
+
+check('typed question is eligible as the newest turn', () => {
+  const picked = pickQuestion({
+    turns: [
+      { role: 'user', source: 'voice', text: Q1, at: now - 4000, utteranceId: 1, speaker: 'them' },
+      { role: 'assistant', source: 'assistant', text: 'An answer about closures.', at: now - 3500, questionId: 'q1' },
+      { role: 'user', source: 'typed', text: 'Change it to use a hash map', at: now - 1000, questionId: 'q2' },
+    ],
+    now,
+  });
+  assert.strictEqual(picked.text, 'Change it to use a hash map');
+  assert.strictEqual(picked.source, 'turn');
+});
+
+check('screenshot question is eligible and assistant rows are ignored', () => {
+  const picked = pickQuestion({
+    turns: [
+      { role: 'user', source: 'screenshot', text: 'Solve the problem on screen', at: now - 3000, questionId: 'q1', images: ['data:image/png;base64,AAA'] },
+      { role: 'assistant', source: 'assistant', text: 'Use a sliding window.', at: now - 2500, questionId: 'q1' },
+    ],
+    now,
+  });
+  assert.strictEqual(picked.text, 'Solve the problem on screen');
+});
+
+check('new voice question beats an older typed or screenshot turn', () => {
+  const picked = pickQuestion({
+    turns: [
+      { role: 'user', source: 'screenshot', text: 'Solve the problem on screen', at: now - 6000, utteranceId: null },
+      { role: 'user', source: 'typed', text: 'Explain your answer', at: now - 3000, utteranceId: null },
+      { role: 'user', source: 'voice', text: 'Why does that work?', at: now - 500, utteranceId: 7, speaker: 'them' },
+    ],
+    now,
+  });
+  assert.strictEqual(picked.text, 'Why does that work?');
+  assert.strictEqual(picked.utteranceId, 7);
+  assert.strictEqual(picked.speaker, 'them');
+});
+
+check('typed follow-up does not merge with a trailing voice fragment', () => {
+  const picked = pickQuestion({
+    turns: [
+      { role: 'user', source: 'voice', text: 'Can you walk me through', at: now - 1000, utteranceId: 1 },
+      { role: 'user', source: 'typed', text: 'Why does that work?', at: now },
+    ],
+    now,
+  });
+  assert.strictEqual(picked.text, 'Why does that work?');
+});
+
 // --- Full conversation ---------------------------------------------------
 
 check('conversation: every turn is kept, oldest first', () => {
@@ -263,6 +314,18 @@ check('conversation: newest kept when the cap is hit', () => {
 check('conversation: empty input is safe', () => {
   assert.deepStrictEqual(conversationFor([], ''), []);
   assert.deepStrictEqual(conversationFor(undefined, undefined), []);
+});
+
+check('conversation: roles and screenshot references are formatted explicitly', () => {
+  const rows = [
+    { role: 'user', source: 'screenshot', text: Q1, images: ['data:image/png;base64,AAA'], questionId: 'q1' },
+    { role: 'assistant', source: 'assistant', text: 'Use a hash map.', questionId: 'q1' },
+    { role: 'user', source: 'typed', text: 'Why does that work?', questionId: 'q2' },
+  ];
+  assert.deepStrictEqual(conversationFor(rows, 'Why does that work?', 12000, { excludeQuestionId: 'q2' }), [
+    `User (screenshot): ${Q1} [1 screenshot attached]`,
+    'Assistant answer: Use a hash map.',
+  ]);
 });
 
 console.log(`\n${failures === 0 ? `all ${total} pick cases passed` : `${failures}/${total} FAILED`}`);

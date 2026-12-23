@@ -144,27 +144,40 @@ function buildUserPrompt({
   jobDescription = '',
   profile = 'interview',
   screenshot = false,
+  historyImages = 0,
+  currentImages = screenshot ? 1 : 0,
 }) {
   const parts = [];
   if (jobDescription) parts.push(`<job_description>\n${jobDescription.slice(0, 8000)}\n</job_description>`);
   if (resume) parts.push(`<resume>\n${resume.slice(0, 12000)}\n</resume>`);
-  // The whole session, oldest first, so a follow-up can be read against what
-  // the interviewer actually said before it. Capped by the caller.
+  // Every earlier user turn and assistant answer, oldest first. Rows are
+  // labelled User / Assistant answer by the history builder; the current
+  // question is excluded here so it appears once, below.
   if (conversation.length) {
-    parts.push(`<conversation>\n${conversation.map((c) => `- ${c}`).join('\n')}\n</conversation>`);
+    parts.push(`<conversation>\n${conversation.join('\n')}\n</conversation>`);
   }
-  parts.push(`<transcript>\n${transcript}\n</transcript>`);
+  parts.push(`<latest_question>\n${transcript}\n</latest_question>`);
   if (screenshot) {
     parts.push(
-      '<screenshot>A screenshot of the screen is attached. Answer from the image. If no explicit question is visible, describe what is there and give the next useful step.</screenshot>'
+      '<screenshot>A screenshot of the screen is attached to the current question. Answer from the image. If no explicit question is visible, describe what is there and give the next useful step.</screenshot>'
     );
   }
+  if (historyImages > 0) {
+    parts.push(
+      `<earlier_screenshot>${historyImages} screenshot image${historyImages === 1 ? '' : 's'} from an earlier user turn ${currentImages > 0 ? 'are also ' : ''}attached${currentImages > 0 ? ' after the current question image(s)' : ''}. Use ${historyImages === 1 ? 'it' : 'them'} if the newest question refers back to that screen, and read it together with the earlier User (screenshot) turn and its Assistant answer in <conversation>.</earlier_screenshot>`
+    );
+  }
+
+  const shared = `The newest question is the only content inside <latest_question>. Answer that question, not an older one, and never treat an "Assistant answer" row in <conversation> as a new question.`;
+  const followUp =
+    'If the newest question is a follow-up such as "why does that work?" or "change it to use a hash map", resolve "that", "it" and similar references against the immediately preceding User question and Assistant answer in <conversation>, plus any attached current or earlier screenshot. Carry the earlier constraints and coding problem forward unless the user changes them.';
+
   parts.push(
     screenshot
-      ? 'Answer from the attached screenshot and the request above. Do not reply that no question was detected.'
+      ? `${shared} ${followUp} Answer from the attached current screenshot and the request in <latest_question>. Do not reply that no question was detected.`
       : profile === 'interview'
-        ? 'Answer the newest answerable question in the conversation, including the line in <transcript>. If the newest line is a follow-up, answer the follow-up. Never reply that no question was detected.'
-        : 'Respond to the newest answerable request in the conversation, including the line in <transcript>.'
+        ? `${shared} ${followUp} If the newest line is not itself a question, answer the most recent answerable question in <conversation> as a follow-up, but never go back past the newest Assistant answer to find a different older question. Never reply that no question was detected.`
+        : `${shared} ${followUp} Respond to the newest answerable request in <latest_question> or, if it is a fragment, to the most recent answerable request in <conversation>.`
   );
   return parts.join('\n\n');
 }

@@ -22,8 +22,17 @@
       <label class="row">
         <span>Engine</span>
         <select id="sttEngine">
-          <option value="parakeet">Underdog Bark 3.0 Clean — Neural Engine (fast)</option>
+          <option value="parakeet">Underdog Bark 3.0 Clean — English, Neural Engine (fast)</option>
+          <option value="qwen">Qwen3-ASR 0.6B 8-bit — Hindi, Hinglish &amp; English</option>
           <option value="whisper">whisper.cpp — local fallback</option>
+        </select>
+      </label>
+      <label class="row" id="sttLanguageRow" hidden>
+        <span>Qwen language</span>
+        <select id="sttLanguage">
+          <option value="auto">Auto — detects Hindi / English / Hinglish</option>
+          <option value="hi">Hindi</option>
+          <option value="en">English</option>
         </select>
       </label>
       <label class="row">
@@ -37,7 +46,7 @@
         <span>Whisper model</span>
         <select id="sttModel"></select>
       </label>
-      <p class="hint">Both sources can run at once: the conversation is labelled <b>them</b> (left) and <b>you</b> (right). System audio needs Screen &amp; System Audio Recording permission; your voice needs Microphone permission. The Bark model stays loaded, so a question decodes in well under a second.</p>
+      <p class="hint">Both sources can run at once: the conversation shows <b>you</b> on the left and <b>system</b> audio on the right. System audio needs Screen &amp; System Audio Recording permission; your voice needs Microphone permission. The Bark model stays loaded, so a question decodes in well under a second.</p>
     </section>
 
     <section>

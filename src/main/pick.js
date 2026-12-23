@@ -72,8 +72,15 @@ function pickInFlight({ pendingText, partial, speaking, now }) {
  */
 function pickFromTurns({ turns, now, maxAgeMs }) {
   const recent = turns
-    .filter(isUsableTurn)
-    .map((t) => ({ text: t.text.trim(), at: t.at, utteranceId: t.utteranceId ?? null }))
+    // Assistant answers are context, never the next question.
+    .filter((t) => isUsableTurn(t) && (t.role || 'user') !== 'assistant')
+    .map((t) => ({
+      text: t.text.trim(),
+      at: t.at,
+      utteranceId: t.utteranceId ?? null,
+      speaker: t.speaker ?? null,
+      source: t.source || 'voice', // legacy rows are speech turns
+    }))
     .sort((a, b) => a.at - b.at); // stable: equal timestamps keep input order
 
   if (!recent.length) return null;
@@ -85,10 +92,12 @@ function pickFromTurns({ turns, now, maxAgeMs }) {
   let merged = 1;
 
   // Only backwards, only across a short gap, only into an unfinished sentence,
-  // and only up to three utterances total.
+  // only up to three utterances total, and only between speech fragments.
+  // A typed or screenshot question is already complete and never merges.
   while (start > 0 && merged < MAX_MERGED_TURNS) {
     const prev = recent[start - 1];
     const current = recent[start];
+    if (current.source !== 'voice' || prev.source !== 'voice') break;
     if (current.at - prev.at >= FRAGMENT_GAP_MS) break;
     if (prev.text.length >= FRAGMENT_MAX_CHARS) break;
     if (endsCleanly(prev.text)) break;
@@ -107,6 +116,7 @@ function pickFromTurns({ turns, now, maxAgeMs }) {
     text,
     source: 'turn',
     utteranceId: anchor.utteranceId,
+    speaker: anchor.speaker,
     at: anchor.at,
   };
 }
@@ -149,27 +159,74 @@ function isSetId(value) {
 const CONVERSATION_MAX_CHARS = 12000;
 
 /**
- * Every finished turn, oldest first, newest kept when the cap is reached.
- * The trigger text is already the newest line, so it is not repeated here.
+ * Render one history row for the model. Role-aware rows get an explicit
+ * speaker label so an earlier assistant answer can never be mistaken for a
+ * new interviewer question. Legacy plain rows keep their original text.
+ */
+function formatHistoryRow(turn) {
+  const text = String(turn?.text || '').trim();
+  if (!text) return '';
+  const role = turn?.role;
+  if (!role) return text;
+  if (role === 'assistant') return `Assistant answer: ${text}`;
+  const attachments = [];
+  if (Array.isArray(turn.images) && turn.images.length) {
+    attachments.push(
+      `[${turn.images.length} screenshot${turn.images.length === 1 ? '' : 's'} attached]`
+    );
+  } else if (turn.source === 'screenshot') {
+    attachments.push('[screenshot question]');
+  }
+  const label = turn.source === 'screenshot' ? 'User (screenshot)' : 'User';
+  return `${label}: ${text}${attachments.length ? ` ${attachments.join(' ')}` : ''}`;
+}
+
+/**
+ * Chronological history, oldest first, newest kept when the cap is reached.
+ * The current question is excluded by questionId (both its user row and any
+ * earlier answer to the same row) so it appears only in the latest-question
+ * block and is never duplicated.
  *
- * @param {Array<{text: string}>} turns
- * @param {string} [trigger] the line being answered right now
+ * @param {Array<object>} turns unified user/assistant rows (plain rows still work)
+ * @param {string} [trigger] legacy trigger line; dropped if it is the last row
  * @param {number} [maxChars]
+ * @param {{excludeQuestionId?: string|null}} [opts]
  * @returns {string[]}
  */
-function conversationFor(turns = [], trigger = '', maxChars = CONVERSATION_MAX_CHARS) {
+function conversationFor(
+  turns = [],
+  trigger = '',
+  maxChars = CONVERSATION_MAX_CHARS,
+  { excludeQuestionId = null } = {}
+) {
   if (!Array.isArray(turns)) return [];
-  const parts = turns.map((t) => String(t?.text || '').trim()).filter(Boolean);
+
+  const rows = turns
+    .filter((turn) => turn && (!excludeQuestionId || turn.questionId !== excludeQuestionId))
+    .map((turn) => ({ text: formatHistoryRow(turn), raw: turn, role: turn.role }))
+    .filter((row) => row.text);
+
+  // Legacy duplicate protection for callers that do not supply question ids.
   const last = String(trigger || '').trim();
-  if (parts.length && parts[parts.length - 1] === last) parts.pop();
+  if (!excludeQuestionId && rows.length) {
+    const tail = rows[rows.length - 1];
+    if (!tail.role && tail.text === last) rows.pop();
+  }
 
   const kept = [];
   let size = 0;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const next = parts[i].length + 1;
-    if (size + next > maxChars) break;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    let item = rows[i].text;
+    if (item.length > maxChars) item = item.slice(0, maxChars).trimEnd();
+    const next = item.length + 1;
+    if (size + next > maxChars) {
+      // Always keep at least the newest row (truncated if it alone is larger
+      // than the cap); older rows are what get dropped.
+      if (!kept.length) kept.unshift(item);
+      break;
+    }
     size += next;
-    kept.unshift(parts[i]);
+    kept.unshift(item);
   }
   return kept;
 }/**
@@ -198,6 +255,7 @@ module.exports = {
   pickQuestion,
   shouldSkipAnswer,
   conversationFor,
+  formatHistoryRow,
   MAX_TEXT,
   MAX_MERGED_TURNS,
   FRAGMENT_GAP_MS,

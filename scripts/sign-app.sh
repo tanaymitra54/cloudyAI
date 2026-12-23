@@ -11,8 +11,10 @@
 # Signing order matters: nested code first, the bundle seal last.
 #
 # Identity: $SIGN_IDENTITY, else the first Developer ID Application in the
-# keychain, else ad-hoc ("-"). Ad-hoc keeps the bundle self-consistent but the
-# identity still changes per build; a Developer ID is the durable fix.
+# keychain, else the local self-signed identity, else ad-hoc ("-"). Ad-hoc
+# keeps the bundle self-consistent but the identity still changes per build,
+# which resets TCC permissions. The local certificate keeps one identity
+# across rebuilds.
 set -euo pipefail
 
 APP="${1:?usage: sign-app.sh /path/to/StackyAI.app}"
@@ -25,11 +27,12 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
   ID="$SIGN_IDENTITY"
 elif security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
   ID="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
-elif security find-identity -v -p codesigning 2>/dev/null | grep -q "StackyAI Local Signing"; then
-  # Local self-signed certificate: its designated requirement is the
-  # certificate hash, not the per-build cdhash, so TCC keeps one row across
-  # rebuilds instead of treating each build as a new app.
-  ID="StackyAI Local Signing"
+elif [ -n "$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Local Signing"/ {print $2; exit}')" ]; then
+  # Local self-signed certificate (CloudyAI Local Signing, or the older
+  # StackyAI name): its designated requirement is the certificate hash, not
+  # the per-build cdhash, so TCC keeps one row across rebuilds instead of
+  # treating each build as a new app.
+  ID="$(security find-identity -v -p codesigning | awk -F'"' '/Local Signing"/ {print $2; exit}')"
 else
   ID="-"
 fi
@@ -41,7 +44,7 @@ RESOURCES="$APP/Contents/Resources"
 # Hardened runtime only makes sense with a real developer certificate; with a
 # local or ad-hoc signature it adds launch risk with no Gatekeeper benefit.
 SIGN_ARGS=(--force --sign "$ID")
-if [ "$ID" = "-" ] || [ "$ID" = "StackyAI Local Signing" ]; then
+if [ "$ID" = "-" ] || printf '%s' "$ID" | grep -q "Local Signing"; then
   echo "sign-app: local identity '$ID' (no hardened runtime)"
 else
   echo "sign-app: identity '$ID'"
@@ -62,8 +65,9 @@ if [ -d "$FRAMEWORKS" ]; then
 fi
 
 # 2. The loose Swift helpers. These are the processes that ask for screen and
-#    audio capture, so they must carry the app's identity.
-for bin in "$RESOURCES/cloudy-audio" "$RESOURCES/cloudy-ear"; do
+#    audio capture, so they must carry the app's identity. CloudyQwen runs from
+#    Python (no TCC permissions), but sign any native helper placed here too.
+for bin in "$RESOURCES/cloudy-audio" "$RESOURCES/cloudy-ear" "$RESOURCES/cloudy-qwen"; do
   [ -f "$bin" ] && sign "$bin"
 done
 

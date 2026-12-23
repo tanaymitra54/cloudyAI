@@ -41,14 +41,17 @@ const prompts = require('./prompts');
 const hotkeys = require('./hotkeys');
 const { CloudyVoice } = require('./stt/CloudyVoice');
 const { CloudyEar } = require('./stt/CloudyEar');
+const { CloudyQwen } = require('./stt/CloudyQwen');
+const speechModels = require('./stt/models');
 const { CloudyAudio } = require('./audio/CloudyAudio');
 const { MouseClicks } = require('./mouse/MouseClicks');
 const { TopmostGuard } = require('./mouse/TopmostGuard');
 const { AnswerEngine } = require('./llm');
-const { pickQuestion, shouldSkipAnswer, conversationFor } = require('./pick');
+const { pickQuestion, shouldSkipAnswer, conversationFor, CONVERSATION_MAX_CHARS } = require('./pick');
+const sessionHistory = require('./session');
 
 const binaries = require('./binaries');
-const { resolveBin, resolveEarBin, resolveAudioBin, resolveMouseBin } = binaries;
+const { resolveBin, resolveEarBin, resolveAudioBin, resolveQwenWorker, resolveMouseBin } = binaries;
 const docs = require('./docs');
 
 // ------------------------------------------------------------ question detection
@@ -59,16 +62,22 @@ const { stripFiller } = require('./detection');
 let themVoice = null;
 let meVoice = null;
 let sharedEar = null;
+let sharedQwen = null;
 // The recogniser that most recently produced speech. ⌘J answers the newest
 // utterance regardless of which side of the call it came from.
 let lastActiveVoice = null;
 let systemAudio = null;
 let engine = null;
 let listening = false;
+// Unified session history: user rows (voice / typed / screenshot) followed by
+// completed assistant rows, linked by questionId. See src/main/session.js.
 let turns = [];
 let resumeText = '';
 let jobDescriptionText = '';
-let lastAnswered = { text: '', at: 0, utteranceId: null };
+// The question the engine is answering right now. Cleared on error, cancel,
+// supersede or session clear so only a completed current answer is recorded.
+let pendingAnswer = null;
+let lastAnswered = { text: '', at: 0, utteranceId: null, questionId: null };
 let starting = false; // guards against overlapping getUserMedia requests
 
 function overlaySend(channel, payload) {
@@ -122,7 +131,7 @@ function metaLine() {
   const section = cfg[SECTIONS[cfg.provider] || cfg.provider] || {};
   const model = section.model || cfg.provider;
   const mode = `${hotkeyLabel('answer') || 'answer'} to answer`;
-  return `v${app.getVersion()} · ${cfg.provider} · ${model} · ${mode} · ${turns.length} turns`;
+  return `v${app.getVersion()} · ${cfg.provider} · ${model} · ${mode} · ${sessionHistory.countUserTurns(turns)} turns`;
 }
 
 function pushMeta() {
@@ -131,8 +140,9 @@ function pushMeta() {
 
 /** Shared by the ⌘⇧R hotkey and the tray; resets answers and transcript state. */
 function clearSession() {
-  turns = [];
-  lastAnswered = { text: '', at: 0, utteranceId: null };
+  sessionHistory.clearHistory(turns);
+  lastAnswered = { text: '', at: 0, utteranceId: null, questionId: null };
+  pendingAnswer = null;
   engine?.cancel();
   // Drop the in-flight utterance too, not just the visible text.
   for (const v of allVoices()) v.clear();
@@ -327,34 +337,155 @@ async function loadContextDocs({ quiet = false } = {}) {
 }
 
 // ---------------------------------------------------------------- answer flow
-function ask(triggerText, { images = null, utteranceId = null } = {}) {
-  const cfg = config.load();
-  const transcript = triggerText || turns.slice(-1).map((t) => t.text).join('\n');
-  if (!transcript.trim()) return;
+/** Legacy/plain rows (probe fixtures) promoted into full session rows. */
+function normalizeLegacyRow(row) {
+  if (!row.role) row.role = 'user';
+  if (!row.source) row.source = 'voice';
+  if (!row.questionId) row.questionId = sessionHistory.nextQuestionId(row.at || Date.now());
+  if (!Array.isArray(row.images)) row.images = [];
+  return row;
+}
 
-  lastAnswered = { text: transcript, at: Date.now(), utteranceId };
-  overlaySend('tanay:answer-start');
-  engine.ask({
-    system: prompts.systemPrompt(cfg.profile, {
-      screenshot: Boolean(images?.length),
-      sessionPrompt: cfg.sessionPrompt,
-    }),
-    user: prompts.buildUserPrompt({
-      transcript,
-      conversation: conversationFor(turns, transcript),
-      resume: resumeText,
-      jobDescription: jobDescriptionText,
-      profile: cfg.profile,
-      screenshot: Boolean(images?.length),
-    }),
-    images,
+/**
+ * The user row a voice question belongs to. A live partial / pending final has
+ * no row yet, so one is created now and later updated in place by the final
+ * transcript. A committed turn (including merged speech fragments) reuses its
+ * existing row instead of adding a duplicate question.
+ */
+function voiceRowForQuestion(picked, question, speaker) {
+  const utteranceId = picked?.utteranceId ?? null;
+  let row = sessionHistory.findVoiceTurn(turns, { utteranceId, speaker });
+  if (row) {
+    if (row.text !== question) {
+      // Fragments merged by pickQuestion: collapse the contiguous voice rows
+      // into one question row so the current question appears exactly once.
+      const end = turns.indexOf(row);
+      let start = end;
+      let joined = row.text;
+      while (start > 0) {
+        const prev = turns[start - 1];
+        if (!sessionHistory.isUserTurn(prev) || (prev.source || 'voice') !== 'voice') break;
+        const candidate = `${prev.text} ${joined}`.trim();
+        if (!question.endsWith(candidate)) break;
+        joined = candidate;
+        start -= 1;
+        if (joined === question) break;
+      }
+      if (joined === question && start < end) {
+        const keep = {
+          questionId: row.questionId,
+          utteranceId: row.utteranceId,
+          speaker: row.speaker,
+          at: row.at,
+          live: row.live,
+          finalized: row.finalized,
+        };
+        turns.splice(start, end - start + 1);
+        row = sessionHistory.addUserTurn(turns, {
+          text: question,
+          source: 'voice',
+          questionId: keep.questionId,
+          utteranceId: keep.utteranceId,
+          speaker: keep.speaker,
+          at: keep.at,
+          live: keep.live,
+          finalized: keep.finalized,
+        });
+      } else {
+        row.text = question;
+      }
+    }
+    return row;
+  }
+
+  // Probe fixtures / hand-built turns may have no role metadata yet.
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const candidate = turns[i];
+    if ((candidate.role && candidate.role !== 'user') || (candidate.source && candidate.source !== 'voice')) continue;
+    if (candidate.text !== question) continue;
+    if (candidate.utteranceId != null && utteranceId != null && candidate.utteranceId !== utteranceId) continue;
+    return normalizeLegacyRow(candidate);
+  }
+
+  // Live partial or pending final being answered before its final lands.
+  return sessionHistory.addUserTurn(turns, {
+    text: question,
+    source: 'voice',
+    speaker,
+    utteranceId,
+    at: picked?.at || Date.now(),
+    live: true,
+    finalized: false,
   });
 }
 
 /**
- * A typed question is its own turn: there is no speech to interpret, so the
- * text goes in the transcript slot and the speech context is left out.
+ * The single answer path for voice, typed and screenshot questions. History is
+ * formatted once, the current user row is excluded by questionId, and the
+ * prompt receives only the current question plus the chronological history.
  */
+async function ask(
+  triggerText,
+  { images = null, utteranceId = null, speaker = null, source = 'voice', picked = null, userRow = null, force = false } = {}
+) {
+  // ⌘⇧J / answerLastUtterance asks for a forced answer to the latest question.
+  if (!triggerText) return answerNow({ force: true });
+
+  const cfg = config.load();
+  const transcript = String(triggerText).trim();
+  if (!transcript) return '';
+
+  let row = userRow;
+  if (!row) {
+    if (source === 'voice') {
+      row = voiceRowForQuestion(picked, transcript, picked?.speaker || speaker || activeVoice()?.speaker || 'them');
+    } else {
+      row = sessionHistory.addUserTurn(turns, {
+        text: transcript,
+        source,
+        images,
+        at: Date.now(),
+      });
+    }
+  } else if (!row.questionId) {
+    row = normalizeLegacyRow(row);
+  }
+
+  const questionId = row.questionId;
+  const conversation = conversationFor(turns, transcript, CONVERSATION_MAX_CHARS, {
+    excludeQuestionId: questionId,
+  });
+  // Current screenshots first, then the most recent earlier screenshot turn
+  // within a small limit. The model never receives every historical image.
+  const imagePlan = sessionHistory.collectPromptImages(turns, questionId, {
+    maxImages: 3,
+    recentUserTurns: 2,
+  });
+  const hasCurrentImages = imagePlan.currentCount > 0;
+
+  lastAnswered = { text: transcript, at: Date.now(), utteranceId, questionId };
+  pendingAnswer = { questionId, userRow: row, startedAt: Date.now() };
+  overlaySend('tanay:answer-start');
+
+  return engine.ask({
+    system: prompts.systemPrompt(cfg.profile, {
+      screenshot: hasCurrentImages,
+      sessionPrompt: cfg.sessionPrompt,
+    }),
+    user: prompts.buildUserPrompt({
+      transcript,
+      conversation,
+      resume: resumeText,
+      jobDescription: jobDescriptionText,
+      profile: cfg.profile,
+      screenshot: hasCurrentImages,
+      currentImages: imagePlan.currentCount,
+      historyImages: imagePlan.historyCount,
+    }),
+    images: imagePlan.images.length ? imagePlan.images : null,
+  });
+}
+
 // What the model is asked when the user sends screenshots with an empty box.
 const SCREENSHOT_DEFAULT_PROMPT =
   'Answer based on what is on this screen. If there is a question or task, answer it; if not, say what is on the screen and what I can do next.';
@@ -363,29 +494,33 @@ const SCREENSHOT_DEFAULT_PROMPT =
 // capture costs nothing. Cap the batch so one request stays small.
 const MAX_SCREENSHOTS = 5;
 
+/**
+ * Typed and screenshot questions are first-class user turns. They join the
+ * same history as voice finals, so the next spoken, typed or screenshot
+ * follow-up can refer back to them and to the answer they received.
+ */
 function askTyped(text, { images = null } = {}) {
   let typed = String(text || '').trim();
-  const hasImages = Array.isArray(images) && images.length > 0;
+  const imageList = Array.isArray(images)
+    ? images.filter((image) => typeof image === 'string' && image.trim()).slice(0, MAX_SCREENSHOTS)
+    : [];
+  const hasImages = imageList.length > 0;
   if (!typed && !hasImages) return;
   if (!typed) typed = SCREENSHOT_DEFAULT_PROMPT;
 
-  const cfg = config.load();
-  lastAnswered = { text: typed, at: Date.now(), utteranceId: null };
-  overlaySend('tanay:answer-start');
-  engine.ask({
-    system: prompts.systemPrompt(cfg.profile, {
-      screenshot: hasImages,
-      sessionPrompt: cfg.sessionPrompt,
-    }),
-    user: prompts.buildUserPrompt({
-      transcript: typed,
-      context: [],
-      resume: resumeText,
-      jobDescription: jobDescriptionText,
-      profile: cfg.profile,
-      screenshot: hasImages,
-    }),
-    images,
+  const source = hasImages ? 'screenshot' : 'typed';
+  const userRow = sessionHistory.addUserTurn(turns, {
+    text: typed,
+    source,
+    images: imageList,
+    at: Date.now(),
+  });
+  pushMeta();
+  return ask(typed, {
+    images: imageList,
+    utteranceId: null,
+    source,
+    userRow,
   });
 }
 
@@ -479,13 +614,14 @@ function sendHotkey() {
 
 function onFinalTranscript(text, meta = {}) {
   const speaker = meta.speaker === 'me' ? 'me' : 'them';
-  turns.push({
+  // Updates a row already created for a live-answered utterance, otherwise
+  // appends one new voice turn. Never duplicates the utterance.
+  sessionHistory.recordVoiceFinal(turns, {
     text,
     at: meta.speechEndAt || Date.now(),
     utteranceId: meta.utteranceId ?? null,
     speaker,
   });
-  if (turns.length > 200) turns = turns.slice(-200);
 
   // The live line is now committed as a chat bubble below.
   overlaySend('tanay:caption', { text: '', speaker });
@@ -517,6 +653,7 @@ function currentPick() {
   if (picked && picked.source !== 'turn' && liveId) {
     picked.utteranceId = liveId;
   }
+  if (picked) picked.speaker = picked.speaker || live?.speaker || null;
   return picked;
 }
 
@@ -544,22 +681,38 @@ function waitForFinal(timeoutMs) {
 }
 
 /** Hotkey path: no debounce, no waiting for the utterance to close. */
-async function answerNow() {
+async function answerNow({ force = false } = {}) {
+  // Whoever is talking right now: ask for their freshest live text before
+  // picking a question, so ⌘J never answers a caption that is a beat stale.
+  const live = activeVoice();
+  if (live?.speaking && typeof live.flushLive === 'function') {
+    await live.flushLive(250);
+  }
   let picked = currentPick();
 
-  // The utterance just closed and its decode is in flight. Wait for it rather
-  // than falling back to the previous question.
+  // The utterance just closed and its final decode is in flight. Wait briefly
+  // for it rather than falling back to the previous question.
   if (!picked?.text && allVoices().some((v) => v.finalizing)) {
-    await waitForFinal(700);
+    await waitForFinal(300);
     picked = currentPick();
   }
 
   const pickedText = String(picked?.text || '').trim();
   // A line that is only filler ("right, so, um") carries no question, but the
-  // conversation still does. Fall back to the newest real line instead of
-  // spending nothing and showing an error.
-  const conversation = conversationFor(turns, pickedText);
-  const question = pickedText && stripFiller(pickedText) ? pickedText : conversation[conversation.length - 1] || '';
+  // conversation still does. Fall back to the newest real USER line (never an
+  // assistant answer) instead of spending nothing and showing an error.
+  let question = pickedText && stripFiller(pickedText) ? pickedText : '';
+  if (!question) {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const row = turns[i];
+      if (!sessionHistory.isUserTurn(row)) continue;
+      const text = String(row.text || '').trim();
+      if (text && text !== pickedText) {
+        question = text;
+        break;
+      }
+    }
+  }
 
   if (!question) {
     overlaySend('tanay:error', `Nothing heard yet — start listening first (${hotkeyLabel('toggleListening')}).`);
@@ -568,14 +721,21 @@ async function answerNow() {
   }
 
   // Only block when this exact utterance is already being answered. A new but
-  // similar-sounding question must still go through.
-  if (shouldSkipAnswer({ engineBusy: engine.busy, lastAnswered, picked })) {
+  // similar-sounding question must still go through. The forced shortcut
+  // (answerLastUtterance) deliberately bypasses this check.
+  if (!force && shouldSkipAnswer({ engineBusy: engine.busy, lastAnswered, picked })) {
     overlaySend('tanay:status', 'answering');
     overlaySend('tanay:error', `Already answering this question.\nPress ${hotkeyLabel('answerLastUtterance')} to force a new answer.`);
     return;
   }
 
-  ask(question, { utteranceId: picked?.utteranceId ?? null });
+  return ask(question, {
+    utteranceId: picked?.utteranceId ?? null,
+    speaker: picked?.speaker ?? null,
+    source: 'voice',
+    picked,
+    force,
+  });
 }
 
 // Registered before any window exists: a renderer can call these the moment
@@ -719,6 +879,10 @@ function registerIpcHandlers() {
         captureSystem: cfg.cloudyvoice.captureSystem !== false,
         captureMic: cfg.cloudyvoice.captureMic !== false,
         parakeetAvailable: Boolean(resolveEarBin()),
+        parakeetReady: speechModels.barkModelReady(),
+        qwenAvailable: Boolean(resolveQwenWorker()),
+        qwenReady: speechModels.resolveQwen(cfg.cloudyvoice).ready,
+        qwenLanguage: cfg.cloudyvoice.qwenLanguage || 'auto',
         audioAvailable: Boolean(resolveAudioBin()),
         modelPath: config.resolveModelPath(),
         available: config.listModels(),
@@ -804,8 +968,12 @@ function registerIpcHandlers() {
 
     if (payload.transcription && typeof payload.transcription.modelPath === 'string') {
       patch.cloudyvoice = { modelPath: payload.transcription.modelPath };
-      if (payload.transcription.engine === 'whisper' || payload.transcription.engine === 'parakeet') {
+      if (['whisper', 'parakeet', 'qwen'].includes(payload.transcription.engine)) {
         patch.cloudyvoice.engine = payload.transcription.engine;
+      }
+      if (typeof payload.transcription.qwenLanguage === 'string') {
+        const lang = payload.transcription.qwenLanguage;
+        patch.cloudyvoice.qwenLanguage = ['auto', 'hi', 'en'].includes(lang) ? lang : 'auto';
       }
       if (typeof payload.transcription.captureSystem === 'boolean') {
         patch.cloudyvoice.captureSystem = payload.transcription.captureSystem;
@@ -826,9 +994,10 @@ function registerIpcHandlers() {
     // Any recogniser change has to reach the running pipeline, not just the file.
     if (themVoice || meVoice) {
       const wasListening = listening;
+      const current = (themVoice || meVoice)?.cfg || {};
       const engineChanged =
-        patch.cloudyvoice?.engine &&
-        patch.cloudyvoice.engine !== (themVoice || meVoice)?.cfg.engine;
+        (patch.cloudyvoice?.engine && patch.cloudyvoice.engine !== current.engine) ||
+        (patch.cloudyvoice?.qwenLanguage && patch.cloudyvoice.qwenLanguage !== current.qwenLanguage);
       if (wasListening) stopListening();
       if (engineChanged) shutdownVoices();
       if (wasListening) startListening();
@@ -937,6 +1106,51 @@ async function startListening() {
           'tanay:error',
           'Speech helper is not built — using whisper for now.\nRun: npm run build:ear, then restart StackyAI.'
         );
+      }
+    }
+
+    // One Qwen3-ASR model (Hindi/Hinglish), also shared by both sources.
+    if (cfg.cloudyvoice.engine === 'qwen') {
+      const worker = resolveQwenWorker();
+      const qwen = speechModels.resolveQwen(cfg.cloudyvoice);
+      cfg.cloudyvoice.qwenWorker = worker;
+      cfg.cloudyvoice.qwenPython = qwen.python;
+      cfg.cloudyvoice.qwenModelPath = qwen.modelPath;
+
+      if (!worker || !qwen.ready) {
+        overlaySend(
+          'tanay:error',
+          !worker
+            ? 'Qwen worker script is missing from this build.'
+            : qwen.problem || 'Qwen3-ASR is not installed. Run: npm run setup:qwen'
+        );
+        overlaySend('tanay:status', 'error');
+        return;
+      }
+
+      if (!sharedQwen) {
+        sharedQwen = new CloudyQwen({
+          python: qwen.python,
+          worker,
+          modelPath: qwen.modelPath,
+        });
+        sharedQwen.on('loading', () => overlaySend('tanay:status', 'loading'));
+
+        const loadWatchdog = setTimeout(() => {
+          overlaySend(
+            'tanay:error',
+            'Qwen3-ASR is taking too long to load.\nCheck that the model is complete, then restart StackyAI.'
+          );
+        }, 2 * 60 * 1000);
+
+        sharedQwen.on('ready', () => {
+          clearTimeout(loadWatchdog);
+          overlaySend('tanay:status', listening ? 'listening' : 'idle');
+        });
+        sharedQwen.on('error', (message) => {
+          clearTimeout(loadWatchdog);
+          overlaySend('tanay:error', `Speech model: ${message}`);
+        });
       }
     }
 
@@ -1062,6 +1276,7 @@ function ensureVoice(speaker, baseCfg) {
     speaker,
     utteranceBase: speaker === 'me' ? 1000000 : 0,
     ear: baseCfg.engine === 'parakeet' ? sharedEar : null,
+    qwen: baseCfg.engine === 'qwen' ? sharedQwen : null,
   };
 
   if (existing) {
@@ -1096,6 +1311,8 @@ function shutdownVoices() {
   lastActiveVoice = null;
   sharedEar?.shutdown();
   sharedEar = null;
+  sharedQwen?.shutdown();
+  sharedQwen = null;
 }
 
 // After a denial, keep watching: the user usually flips the switch in System
@@ -1193,8 +1410,22 @@ if (!gotLock) {
 
     engine = new AnswerEngine({
       onDelta: (d) => overlaySend('tanay:answer-delta', d),
-      onDone: () => overlaySend('tanay:answer-end'),
+      onDone: (text) => {
+        const pending = pendingAnswer;
+        pendingAnswer = null;
+        if (pending && String(text || '').trim()) {
+          sessionHistory.addAssistantTurn(turns, {
+            questionId: pending.questionId,
+            text,
+            at: Date.now(),
+          });
+          pushMeta();
+        }
+        overlaySend('tanay:answer-end');
+      },
       onError: (msg) => {
+        // A failed answer is not part of the session history.
+        pendingAnswer = null;
         overlaySend('tanay:error', msg);
         overlaySend('tanay:status', 'error');
       },
@@ -1699,6 +1930,100 @@ async function runDiagnosticModes() {
       })();
     }
 
+
+    // `electron . --session-test` exercises the real screenshot -> answer ->
+    // follow-up path through the live app and configured provider.
+    if (process.argv.includes('--session-test')) {
+      (async () => {
+        const { BrowserWindow } = require('electron');
+        const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const resultPath = path.join(app.getPath('temp'), 'stackyai-session-test.json');
+        const status = (stage, extra = {}) =>
+          fs.writeFileSync(resultPath, JSON.stringify({ stage, ...extra }, null, 2));
+
+        status('starting');
+        const problem = new BrowserWindow({
+          width: 980,
+          height: 680,
+          show: false,
+          title: 'StackyAI session test problem',
+          webPreferences: { sandbox: true, backgroundThrottling: false },
+        });
+        const html = `<!doctype html><html><body style="margin:0;padding:44px;font:26px/1.5 -apple-system,sans-serif;background:#fff;color:#111">
+          <h1 style="font-size:38px;margin:0 0 24px">Coding problem</h1>
+          <p><b>Longest substring without repeating characters</b></p>
+          <p>Given a string <code>s</code>, find the length of the longest substring without repeating characters.</p>
+          <p><b>Example:</b> Input: <code>s = "abcabcbb"</code> &nbsp; Output: <code>3</code></p>
+          <p><b>Example:</b> Input: <code>s = "pwwkew"</code> &nbsp; Output: <code>3</code></p>
+        </body></html>`;
+        await problem.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+        let image = await problem.webContents.capturePage();
+        if (image.isEmpty()) {
+          problem.showInactive();
+          await delay(400);
+          image = await problem.webContents.capturePage();
+        }
+        const shot = image.toDataURL();
+        problem.destroy();
+        status('captured', { imageChars: shot.length });
+
+        const realAsk = engine.ask.bind(engine);
+        let lastAsk = null;
+        engine.ask = (args) => {
+          lastAsk = args;
+          return realAsk(args);
+        };
+
+        status('asking-first');
+        const first = await askTyped(
+          'Solve the coding problem shown on the screenshot. Give the C++ code and a brief explanation.',
+          { images: [shot] }
+        );
+        status('first-done', { chars: first.length });
+
+        const second = await askTyped(
+          'Now explain your answer and change it to use a hash map.'
+        );
+        const users = turns.filter((row) => sessionHistory.isUserTurn(row));
+        const assistants = turns.filter((row) => row.role === 'assistant');
+        const firstAnswer = assistants[0]?.text || first || '';
+        const followUpPrompt = lastAsk?.user || '';
+        const summary = {
+          userTurns: users.map((row) => ({
+            source: row.source,
+            text: row.text,
+            images: row.images?.length || 0,
+            hasQuestionId: Boolean(row.questionId),
+          })),
+          assistantTurns: assistants.map((row) => ({
+            questionId: row.questionId,
+            chars: row.text.length,
+            text: row.text.slice(0, 100),
+          })),
+          firstAnswerChars: first.length,
+          secondAnswerChars: second.length,
+          followUpHasFirstAnswer: followUpPrompt.includes(firstAnswer.slice(0, 60)),
+          followUpHasAssistantLabel: followUpPrompt.includes('Assistant answer:'),
+          followUpHasScreenshotImage: (lastAsk?.images?.length || 0) > 0,
+          followUpHasEarlierScreenshotTag: followUpPrompt.includes('<earlier_screenshot>'),
+          followUpPrompt,
+        };
+        fs.writeFileSync(resultPath, JSON.stringify(summary, null, 2));
+        console.log('[session-test]', JSON.stringify(summary));
+        app.quit();
+      })().catch((err) => {
+        try {
+          fs.writeFileSync(
+            path.join(app.getPath('temp'), 'stackyai-session-test.json'),
+            JSON.stringify({ error: err.message, stack: err.stack }, null, 2)
+          );
+        } catch {
+          /* ignore */
+        }
+        console.log('[session-test] error:', err.message);
+        app.quit();
+      });
+    }
 
     // `electron . --mic-test` reports the real permission state and the exact
     // getUserMedia error, instead of guessing from the overlay message.

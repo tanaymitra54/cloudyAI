@@ -201,8 +201,8 @@ window.tanay.onShot((payload) => {
 window.tanay.onSendRequest(() => sendPrompt());
 
 // The full transcript is a chat: every finished utterance becomes a bubble on
-// the side of the person who said it. "them" = system audio (left),
-// "me" = microphone (right).
+// the side of the person who said it. "me" = microphone (left),
+// "them" = system audio (right).
 let transcriptParts = [];
 function renderTranscript() {
   transcriptEl.innerHTML = transcriptParts
@@ -261,7 +261,7 @@ window.tanay.onAnswerStart(() => {
   document.getElementById('answerFor').textContent = lastTurn
     ? lastTurn.speaker === 'me'
       ? 'answering you'
-      : 'answering them'
+      : 'answering system'
     : '';
   // A new question was asked while the previous answer is still on screen.
   // Keep the existing text visible, dimmed, and swap it only when new tokens

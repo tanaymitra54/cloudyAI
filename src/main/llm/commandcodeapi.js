@@ -13,7 +13,7 @@ function complete({ cfg, system, user, images, signal, onDelta, maxTokens }) {
     cfg: {
       apiKey: cfg.apiKey,
       baseUrl: cfg.baseUrl || DEFAULT_BASE_URL,
-      model: cfg.model || 'deepseek/deepseek-v4-flash',
+      model: cfg.model || 'deepseek/deepseek-v4.1-flash-ultrafast',
       label: 'Command Code',
       envName: 'COMMANDCODE_API_KEY',
     },
@@ -30,6 +30,8 @@ function complete({ cfg, system, user, images, signal, onDelta, maxTokens }) {
 const FALLBACK_MODELS = [
   { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
   { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+  { id: 'deepseek/deepseek-v4.1-flash-fast', name: 'DeepSeek V4.1 Flash Fast' },
+  { id: 'deepseek/deepseek-v4.1-flash-ultrafast', name: 'DeepSeek V4.1 Flash Ultrafast' },
   { id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
   { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna' },
   { id: 'google/gemini-3.8-flash', name: 'Gemini 3.8 Flash' },

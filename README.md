@@ -99,8 +99,10 @@ Packaging signs the bundle itself. `scripts/after-pack.js` runs
 `scripts/sign-app.sh` after pack: it signs the Electron frameworks, then the two
 Swift helpers (`cloudy-audio`, `cloudy-ear`), then the bundle as one identity
 with `com.stacky.ai`. Set `SIGN_IDENTITY` (or install a Developer ID
-Application certificate in the keychain) to sign for real; with no certificate
-it falls back to ad-hoc, which still produces a valid, sealed bundle.
+Application certificate in the keychain) to sign for real. With no Developer ID
+it uses the local `CloudyAI Local Signing` certificate when present, so
+reinstalls keep the same code identity and macOS permissions; with neither it
+falls back to ad-hoc.
 
 That single identity matters for TCC. If the helpers stay unsigned, macOS
 records their screen-capture request against the raw executable path and System
@@ -164,7 +166,7 @@ thing.
 | `⌘⇧↵` | answer the last thing said, no question check |
 
 The panel has two panes: the **live conversation** on the left, as chat bubbles
-(the other participant on the left, your own voice on the right), and the
+(your microphone on the left, system audio on the right), and the
 **answer** to the last detected question on the right.
 
 ## Mouse control
@@ -302,15 +304,28 @@ microphone ── capture renderer + AudioWorklet ─────┘            
 
 ## Speech engine
 
-Two local engines, switchable in Settings → Transcription:
+Three local engines, switchable in Settings → Transcription:
 
-| | Underdog Bark 3.0 Clean (default) | whisper.cpp |
-|---|---|---|
-| Runtime | FluidAudio + CoreML on the Neural Engine | whisper.cpp on Metal |
-| Model load | once at startup, stays in memory | ~0.33 s on every utterance |
-| Decode a 3.4 s question | to be re-measured after the swap | ~0.52 s |
-| Disk | ~0.45 GB, downloaded on first use | 141 MB (base.en) |
-| Punctuation + capitals | yes | no |
+| | Underdog Bark 3.0 Clean (default) | Qwen3-ASR 0.6B 8-bit MLX | whisper.cpp |
+|---|---|---|---|
+| Runtime | FluidAudio + CoreML on the Neural Engine | Python + MLX on Apple Silicon | whisper.cpp on Metal |
+| Languages | English | Hindi, English, Hinglish | multilingual |
+| Model load | once at startup, stays in memory | once at startup, stays in memory | ~0.33 s on every utterance |
+| Disk | ~0.43 GB | ~0.84 GB | 141 MB (base.en) |
+| Punctuation + capitals | yes | yes | no |
+
+Qwen3-ASR is provisioned separately from the app bundle so reinstalling the
+app does not download it again:
+
+```bash
+npm run setup:qwen   # Python/MLX runtime + moona3k/mlx-qwen3-asr-0.6b-8bit
+```
+
+The model lives at `~/Library/Application Support/StackyAI/qwen`. In Settings →
+Transcription choose **Qwen3-ASR 0.6B 8-bit** and either Auto (language detected
+per utterance), Hindi, or English. Qwen streams live captions from a sliding
+window while the person is speaking, then replaces them with a more accurate
+whole-utterance final. Both engines feed live text to ⌘J.
 
 Bark 3.0 Clean is Underdog Bark 3.0 **Plus** post-trained to drop fillers, false
 starts and repeated words. Loyal AI reports 4.76 % average WER across the Open
@@ -346,14 +361,16 @@ every utterance. The Bark numbers are not yet re-measured.
 ```jsonc
 {
   "provider": "deepseek",            // opencode-go | commandcode-api | deepseek | opencode | commandcode
-  "commandCodeApi": { "apiKey": "", "baseUrl": "https://api.commandcode.ai/provider/v1", "model": "deepseek/deepseek-v4-flash" },
+  "commandCodeApi": { "apiKey": "", "baseUrl": "https://api.commandcode.ai/provider/v1", "model": "deepseek/deepseek-v4.1-flash-ultrafast" },
   "deepseek": { "apiKey": "", "baseUrl": "https://api.deepseek.com", "model": "deepseek-chat" },
   "opencode":  { "bin": "opencode",  "model": "deepseek/deepseek-chat", "timeoutMs": 90000 },
   "commandcode": { "bin": "commandcode", "args": ["-p", "{prompt}"], "timeoutMs": 90000 },
   "cloudyvoice": { "engine": "parakeet", "source": "system",
+                  "qwenLanguage": "auto", "qwenPython": "", "qwenModelPath": "",
+                  "qwenSilenceMs": 300, "qwenMaxSegmentMs": 8000,
                   "bin": "whisper-cli", "modelPath": "", "threads": 4, "language": "en",
-                  "silenceMs": 500, "minSpeechMs": 250, "maxSegmentMs": 15000,
-                  "partialEveryMs": 900, "partialTailMs": 4500 },
+                  "silenceMs": 300, "minSpeechMs": 250, "maxSegmentMs": 15000,
+                  "partialEveryMs": 350, "partialTailMs": 9000 },
   "overlay": { "width": 720, "height": 620, "opacity": 0.96 },
   "profile": "interview",            // interview | sales | generic
   "resumePath": ""                   // absolute path to a .txt/.md resume, optional

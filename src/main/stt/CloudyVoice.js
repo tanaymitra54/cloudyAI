@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { writeWav, concatInt16, tail } = require('./wav');
 const { CloudyEar } = require('./CloudyEar');
+const { CloudyQwen } = require('./CloudyQwen');
 
 const SAMPLE_RATE = 16000; // the renderer resamples to this before sending
 const MS_PER_SAMPLE = 1000 / SAMPLE_RATE;
@@ -89,19 +90,33 @@ class CloudyVoice extends EventEmitter {
     // question is not clipped when the VAD fires late.
     this.pre = [];
     this.preMsAdded = 0;
+    // Qwen live stream for the utterance currently being spoken.
+    this.qwenStreamId = null;
 
-    // engine: 'parakeet' (FluidAudio, Neural Engine) or 'whisper' (whisper.cpp).
-    // A shared `ear` is injected when two sources run at once, so the ~600 MB
-    // Bark model is loaded and kept in memory exactly once.
+    // engine: 'parakeet' (Bark, English), 'qwen' (Qwen3-ASR, Hindi/Hinglish)
+    // or 'whisper' (whisper.cpp). A shared helper is injected when two sources
+    // run at once, so the speech model is loaded and kept in memory once.
     this.ear = null;
+    this.qwen = null;
     if (cfg.ear) {
       this.ear = cfg.ear;
+    } else if (cfg.qwen) {
+      this.qwen = cfg.qwen;
     } else if (cfg.engine === 'parakeet') {
       this.ear = new CloudyEar({ bin: cfg.parakeetBin, modelsDir: cfg.parakeetModelsDir });
       this.ear.on('loading', () => this.emit('loading'));
       this.ear.on('ready', () => this.emit('ready'));
       this.ear.on('progress', (percent) => this.emit('progress', percent));
       this.ear.on('error', (message) => this.emit('error', `CloudyEar: ${message}`));
+    } else if (cfg.engine === 'qwen') {
+      this.qwen = new CloudyQwen({
+        python: cfg.qwenPython,
+        worker: cfg.qwenWorker,
+        modelPath: cfg.qwenModelPath,
+      });
+      this.qwen.on('loading', () => this.emit('loading'));
+      this.qwen.on('ready', () => this.emit('ready'));
+      this.qwen.on('error', (message) => this.emit('error', `CloudyQwen: ${message}`));
     }
     // Timestamp of the newest live caption, used to decide which source is the
     // one currently talking.
@@ -134,6 +149,7 @@ class CloudyVoice extends EventEmitter {
   }
 
   check() {
+    if (this.qwen) return this.qwen.check();
     if (this.ear) return this.ear.check();
     if (!fs.existsSync(this.cfg.bin)) {
       return process.platform === 'darwin'
@@ -160,8 +176,9 @@ class CloudyVoice extends EventEmitter {
     fs.mkdirSync(this.tmpDir, { recursive: true });
     this.running = true;
     this.reset();
-    // Bark loads its model once; start that now rather than on the first question.
+    // Load the selected model once, now, rather than on the first question.
     this.ear?.warm();
+    this.qwen?.warm();
     this.emit('status', 'listening');
     return true;
   }
@@ -175,11 +192,16 @@ class CloudyVoice extends EventEmitter {
   /** Release the helper process (app quit). */
   shutdown() {
     this.stop();
+    this.qwen?.shutdown();
     this.ear?.shutdown();
   }
 
   reset() {
     this._epoch += 1;
+    if (this.qwen && this.qwenStreamId) {
+      this.qwen.endStream(this.qwenStreamId).catch(() => {});
+    }
+    this.qwenStreamId = null;
     this.seg = [];
     this.segMs = 0;
     this.silenceMs = 0;
@@ -201,6 +223,22 @@ class CloudyVoice extends EventEmitter {
   clear() {
     this.reset();
     this.emit('cleared');
+  }
+
+  /** Start Qwen's live sliding-window stream for this utterance. */
+  beginQwenStream() {
+    if (!this.qwen) return;
+    const id = `${this.speaker}-${this.utteranceId + 1}-${Date.now()}`;
+    this.qwenStreamId = id;
+    const epoch = this._epoch;
+    this.qwen.startStream(id, this.cfg.qwenLanguage || 'auto', (text) => {
+      if (epoch !== this._epoch || !this.running || this.qwenStreamId !== id) return;
+      const clean = cleanup(text);
+      if (!clean || clean === this.partialText) return;
+      this.partialText = clean;
+      this.partialAt = Date.now();
+      this.emit('partial', clean, { speaker: this.speaker });
+    });
   }
 
   /** Feed one chunk of 16 kHz mono Int16 PCM. */
@@ -229,13 +267,17 @@ class CloudyVoice extends EventEmitter {
         // A new utterance makes the previous pending text stale.
         this.pendingText = '';
         this.pendingAt = 0;
+        this.beginQwenStream();
+        for (const preChunk of pre) this.qwen?.pushStream(this.qwenStreamId, preChunk);
       }
       this.silenceMs = 0;
       this.seg.push(chunk);
       this.segMs += ms;
+      this.qwen?.pushStream(this.qwenStreamId, chunk);
     } else if (this.speaking) {
       this.silenceMs += ms;
       this.seg.push(chunk); // keep the trailing pause; it helps whisper finish words
+      this.qwen?.pushStream(this.qwenStreamId, chunk);
     } else {
       this.pre.push(chunk);
       const keep = Math.round(((this.cfg.preRollMs ?? 200) / ms) || 1) + 2;
@@ -244,16 +286,23 @@ class CloudyVoice extends EventEmitter {
 
     if (this.speaking) {
       const now = Date.now();
-      if (this.silenceMs >= this.cfg.silenceMs) {
+      const silenceTarget = this.qwen
+        ? (this.cfg.qwenSilenceMs ?? 300)
+        : (this.cfg.silenceMs ?? 300);
+      const maxSegment = this.qwen
+        ? (this.cfg.qwenMaxSegmentMs ?? 8000)
+        : (this.cfg.maxSegmentMs ?? 15000);
+      if (this.silenceMs >= silenceTarget) {
         this.finalize();
-      } else if (this.segMs >= this.cfg.maxSegmentMs) {
+      } else if (this.segMs >= maxSegment) {
         this.finalize();
       } else if (
+        !this.qwen &&
         !this.busy &&
         !this.queuedFinal &&
         // Do not start a caption once the utterance is clearly ending: it would
         // sit in front of the final and delay it by its whole decode time.
-        this.silenceMs < 120 &&
+        this.silenceMs < 100 &&
         now - this.lastPartialAt >= this.cfg.partialEveryMs
       ) {
         this.lastPartialAt = now;
@@ -263,18 +312,46 @@ class CloudyVoice extends EventEmitter {
   }
 
   emitPartial() {
+    if (this.qwen) return Promise.resolve(this.partialText);
     const epoch = this._epoch;
     const audio = tail(this.seg, Math.round((this.cfg.partialTailMs / 1000) * SAMPLE_RATE));
-    if (audio.length < SAMPLE_RATE * 0.3) return;
-    this.transcribe(audio, 'partial').then((text) => {
+    if (audio.length < SAMPLE_RATE * 0.3) return Promise.resolve(this.partialText);
+    return this.transcribe(audio, 'partial').then((text) => {
       // The utterance may have closed while this decode was running.
-      if (epoch !== this._epoch || !text || !this.running) return;
+      if (epoch !== this._epoch || !text || !this.running) return this.partialText || '';
       // Ignore a caption that only repeats the previous one.
-      if (text === this.partialText) return;
+      if (text === this.partialText) return this.partialText;
       this.partialText = text;
       this.partialAt = Date.now();
       this.emit('partial', text, { speaker: this.speaker });
+      return text;
     });
+  }
+
+  /**
+   * Force a fresh live transcript for ⌘J. Bark waits at most briefly for a
+   * decode already in flight, then requests one now. Qwen's stream is already
+   * live; this waits up to timeoutMs for the audio it has received to land.
+   */
+  async flushLive(timeoutMs = 250) {
+    const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    if (!this.running || !this.speaking) return this.partialText || '';
+    if (this.qwen) {
+      if (this.qwenStreamId) await this.qwen.syncStream(this.qwenStreamId, timeoutMs);
+      return this.partialText || '';
+    }
+
+    const started = Date.now();
+    const wasBusy = this.busy;
+    while (this.busy && Date.now() - started < timeoutMs) await delay(20);
+    // A partial already running will update partialText when it lands; do not
+    // spend a second decode on top of it.
+    if (wasBusy) return this.partialText || '';
+    if (!this.speaking || this.busy || this.queuedFinal) return this.partialText || '';
+    this.lastPartialAt = Date.now();
+    const pending = this.emitPartial();
+    await Promise.race([pending, delay(Math.max(40, timeoutMs - (Date.now() - started)))]);
+    return this.partialText || '';
   }
 
   finalize() {
@@ -302,6 +379,8 @@ class CloudyVoice extends EventEmitter {
     }
 
     const audio = concatInt16(this.seg);
+    const qwenStreamId = this.qwenStreamId;
+    this.qwenStreamId = null;
     this._epoch += 1;
     this.seg = [];
     this.segMs = 0;
@@ -316,6 +395,7 @@ class CloudyVoice extends EventEmitter {
     // A very short blip is usually a door or a chair, but do not drop a real
     // one-word question: the old 400 ms floor swallowed "Why?" completely.
     if (speechMs < 250) {
+      if (this.qwen && qwenStreamId) this.qwen.endStream(qwenStreamId).catch(() => {});
       this.emit('dropped', {
         reason: 'too-short',
         text: this.pendingText,
@@ -326,7 +406,7 @@ class CloudyVoice extends EventEmitter {
     }
 
     this.finalizing = true;
-    this.enqueueFinal(audio, { utteranceId, speechStartAt, speechEndAt });
+    this.enqueueFinal(audio, { utteranceId, speechStartAt, speechEndAt, qwenStreamId });
   }
 
   enqueueFinal(audio, meta = {}) {
@@ -342,7 +422,16 @@ class CloudyVoice extends EventEmitter {
 
   runFinal(audio, meta = {}) {
     const startedAt = Date.now();
-    this.transcribe(audio, 'final').then((text) => {
+    // Qwen's live stream still has the tail being finalized. Close it first so
+    // the whole-utterance request is decoded immediately after it, not behind
+    // queued streaming audio. Hold the busy lock while the stream drains.
+    const closeStream = this.qwen && meta.qwenStreamId;
+    if (closeStream) this.busy = true;
+    const ready = closeStream
+      ? this.qwen.endStream(meta.qwenStreamId).catch(() => '')
+      : Promise.resolve();
+
+    ready.then(() => this.transcribe(audio, 'final')).then((text) => {
       const now = Date.now();
       const decodeMs = now - startedAt;
       // Only a genuine duplicate decode is dropped. The old code compared
@@ -370,6 +459,9 @@ class CloudyVoice extends EventEmitter {
   }
 
   transcribe(int16, kind) {
+    // Qwen's live partials come from the streaming worker, not from WAV
+    // re-decodes. This path is only its final whole-utterance pass.
+    if (this.qwen && kind === 'partial') return Promise.resolve('');
     const seq = ++this._seq;
     const id = `${this.speaker}-${kind}-${Date.now()}-${seq}`;
     const wav = path.join(this.tmpDir, `${id}.wav`);
@@ -387,9 +479,22 @@ class CloudyVoice extends EventEmitter {
     const finish = (text) => {
       this.busy = false;
       fs.rm(wav, { force: true }, () => {});
-      this.drain();
+      // Finals release their lock in runFinal, after emitting; draining here
+      // would start the next final before this one has cleared `finalizing`.
+      if (kind !== 'final') this.drain();
       return text;
     };
+
+    // Qwen3-ASR keeps the model loaded in the Python/MLX worker.
+    if (this.qwen) {
+      return this.qwen
+        .transcribe(wav, this.cfg.qwenLanguage || 'auto')
+        .then((text) => finish(cleanup(text)))
+        .catch((err) => {
+          if (kind === 'final') this.emit('error', `CloudyQwen failed: ${err.message}`);
+          return finish('');
+        });
+    }
 
     // Bark keeps the model loaded, so this is one request over stdin.
     if (this.ear) {
