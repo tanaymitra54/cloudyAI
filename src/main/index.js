@@ -844,7 +844,8 @@ function registerIpcHandlers() {
   ipcMain.on('settings:look', (_e, patch, save) => setLook(patch || {}, { save: Boolean(save) }));
   ipcMain.on('settings:open-config', () => shell.openPath(config.file()));
 
-  ipcMain.handle('settings:get', async () => {
+  // Separate from settings:get: these wait for the network, the settings must not.
+  ipcMain.handle('settings:models', async () => {
     const cfg = config.load();
     const opencodego = require('./llm/opencodego');
     const commandcodeapi = require('./llm/commandcodeapi');
@@ -852,6 +853,11 @@ function registerIpcHandlers() {
       opencodego.listModels(cfg.opencodeGo).catch(() => []),
       commandcodeapi.listModels(cfg.commandCodeApi).catch(() => []),
     ]);
+    return { answerModels, commandCodeModels };
+  });
+
+  ipcMain.handle('settings:get', () => {
+    const cfg = config.load();
     return {
       look: config.overlayLook(),
       hotkeys: cfg.hotkeys,
@@ -871,8 +877,6 @@ function registerIpcHandlers() {
         commandCodeApi: cfg.commandCodeApi.model,
         deepseek: cfg.deepseek.model,
       },
-      answerModels,
-      commandCodeModels,
       hasKey: {
         'opencode-go': Boolean(cfg.opencodeGo.apiKey),
         'commandcode-api': Boolean(cfg.commandCodeApi.apiKey),

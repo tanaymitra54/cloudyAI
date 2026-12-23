@@ -455,8 +455,7 @@ document.getElementById('save').addEventListener('click', async () => {
   // reflects the job description that was just saved.
   try {
     const refreshed = await window.tanaySettings.get();
-    if (refreshed.commandCodeModels) state.commandCodeModels = refreshed.commandCodeModels;
-    if (refreshed.answerModels) state.answerModels = refreshed.answerModels;
+    Object.assign(state, await window.tanaySettings.models());
     if (refreshed.session) state.session = refreshed.session;
   } catch {
     /* keep the list we already have */
@@ -517,4 +516,11 @@ document.getElementById('save').addEventListener('click', async () => {
   syncModelField();
   syncVisionField();
   syncKeyField();
+  // Saving a page that has not loaded would overwrite the real settings.
+  document.getElementById('save').disabled = false;
+
+  // Until these arrive, each list offers the model already in use.
+  Object.assign(state, await window.tanaySettings.models());
+  syncModelField();
+  syncVisionField();
 })();
