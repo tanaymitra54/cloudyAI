@@ -1,0 +1,176 @@
+{
+ "label": "baseline",
+ "at": "2026-12-23T20:26:28.234Z",
+ "summary": {
+  "provider": "commandcode-api",
+  "model": "deepseek/deepseek-v4.1-flash-ultrafast",
+  "calls": 14,
+  "ttftP50": 1096,
+  "ttftP95": 1515,
+  "sentenceP50": 1101,
+  "sentenceP95": 1521,
+  "totalP50": 1269,
+  "totalP95": 1534,
+  "tokPerSecP50": 1294,
+  "wordsP50": 137,
+  "promptChars": 5743,
+  "compliant": "14/14",
+  "problems": {}
+ },
+ "rows": [
+  {
+   "kind": "fact",
+   "ttft": 1002,
+   "sentence": 1027,
+   "total": 1162,
+   "tokPerSec": 1516,
+   "promptChars": 5729,
+   "problems": [],
+   "words": 141,
+   "text": "**Q: What's the difference between a process and a thread?**\n\nA process is an isolated unit with its own address space; a thread is a unit of execution inside a process that shares that memory.\n\n- **Memory:** processes get separate virtual address spaces; threads share heap, globals and file descriptors.\n- **Isolation:** a crashing process can't corrupt another; a crashing thread takes down its whole process.\n- **Cost:** forking a process is heavy (new page tables, copy-on-write); spawning a thread is cheap, and context switches are faster.\n- **Communication:** processes need IPC — pipes, sockets, shared memory; threads just read and write shared state, which is why they need locks.\n- **Failure mode:** threads bring races and deadlocks; processes bring serialization overhead.\n\nIn my payouts service, the Go runtime multiplexes thousands of goroutines — user-space threads — onto OS threads, so I get cheap concurrency while the pod boundary keeps isolation."
+  },
+  {
+   "kind": "design-tradeoff",
+   "ttft": 1407,
+   "sentence": 1460,
+   "total": 1467,
+   "tokPerSec": 4147,
+   "promptChars": 5743,
+   "problems": [],
+   "words": 151,
+   "text": "**Q: When do you pick a composite index over two separate single-column indexes?**\n\nWhen the columns are almost always queried together — a composite index serves the whole predicate and the sort, where two single indexes only get you a bitmap AND.\n\n- **Leftmost prefix rule:** a composite on `(merchant_id, status, created_at)` also covers `merchant_id` alone and `merchant_id, status` — so it can replace the single-column index, not just add to it.\n- **Ordering:** it satisfies `WHERE merchant_id = ? AND status = ? ORDER BY created_at` with no sort step; two separate indexes can't.\n- **Index-only scans:** if the composite carries every column the query needs, Postgres skips the heap entirely.\n- **Cost:** wider index, more write amplification on every insert — so I only build it when the query pattern is stable and hot.\n\nAt **Lumen Pay** the payouts table was hit by \"this merchant's failed payouts, newest first\" constantly, so I made it one composite index and dropped the two singles."
+  },
+  {
+   "kind": "follow-up",
+   "ttft": 1297,
+   "sentence": 1301,
+   "total": 1455,
+   "tokPerSec": 1294,
+   "promptChars": 6165,
+   "problems": [],
+   "words": 126,
+   "text": "**Q: Why does the idempotency key still work when two workers grab the same payout?**\n\nBecause the **database**, not the worker, decides the winner — the unique index is the single point of truth.\n\n- Both workers try to **insert** the key; Postgres lets exactly one commit.\n- The loser gets a **unique violation** and treats it as \"already claimed\" — no bank call.\n- Claiming and processing are separate: the claim is one atomic `INSERT ... ON CONFLICT DO NOTHING`, so the check-then-act race disappears.\n- If a worker dies mid-flight, the row's **status** (pending vs done) lets a retry resume instead of double-paying.\n\nAt **Lumen Pay** I made the claim row the state machine — `pending → sent → settled` — so a crashed worker's payout gets picked up again while a duplicate insert just bounces off the constraint."
+  },
+  {
+   "kind": "behavioural",
+   "ttft": 1096,
+   "sentence": 1121,
+   "total": 1264,
+   "tokPerSec": 1236,
+   "promptChars": 6168,
+   "problems": [],
+   "words": 133,
+   "text": "**Q: Tell me about a time I disagreed with my manager.**\n\n**Situation:** At **Lumen Pay** payouts still ran as **nightly batches**, and my manager wanted to keep them and just tune the batch window.\n\n**Task:** I thought batching was the wrong fix — the delay was structural, not a tuning problem.\n\n**Action:** I didn't argue it in the abstract. I wrote a one-page comparison of patching the batch versus moving to a **queue**, with the failure modes and the migration cost, and proposed a **shadow run** so we could compare both paths on real traffic before committing.\n\n**Result:** The data made the call for us — we moved payouts to a queue and average payout delay went from **9 hours to 4 minutes**.\n\nThe lesson I took: disagree with **evidence and a cheap experiment**, not opinion — and disagree in private, commit in public."
+  },
+  {
+   "kind": "resume",
+   "ttft": 864,
+   "sentence": 975,
+   "total": 1109,
+   "tokPerSec": 803,
+   "promptChars": 5717,
+   "problems": [],
+   "words": 120,
+   "text": "**Q: Which project are you most proud of?**\n\nThe payouts queue rewrite at Lumen Pay — it changed what customers actually experience.\n\n- **Situation:** payouts ran as **nightly batches**, so average delay was **9 hours**.\n- **Task:** I owned moving it to a queue-based flow in **Go**, on **Kubernetes** with **Postgres** and **Redis**.\n- **Action:** I designed the queue with idempotent consumers and retries, so a failed payout retried safely instead of double-paying, and I ran the migration alongside the batch job until it was proven.\n- **Result:** average payout delay dropped from **9 hours to 4 minutes**.\n\nWhat I'm proudest of isn't the latency number — it's that the reliability work made it safe to ship, and that I mentored two engineers through owning the service afterwards."
+  },
+  {
+   "kind": "garbled",
+   "ttft": 1129,
+   "sentence": 1241,
+   "total": 1394,
+   "tokPerSec": 882,
+   "promptChars": 5725,
+   "problems": [],
+   "words": 140,
+   "text": "**Q: How does Kubernetes handle rolling deployments?**\n\nKubernetes rolls a Deployment by replacing pods gradually under a **RollingUpdate** strategy, so traffic never drops.\n\n- **maxSurge / maxUnavailable** control the pace — e.g. 25% surge, 0 unavailable means new pods come up before old ones go.\n- New pods must pass **readiness probes** before they get endpoints; old pods get **SIGTERM** and a **terminationGracePeriod** to drain.\n- **`kubectl rollout status`** and **`rollout undo`** give you progress and a one-command rollback to the previous ReplicaSet.\n- The catch is **in-flight requests and consumers**: a pod that dies mid-Kafka-batch or mid-payout needs idempotency, not just a probe.\n\nOn my payouts service I run Go on Kubernetes with Postgres and Redis — I set readiness to check DB connectivity and gave pods a grace period long enough to finish the payout they'd claimed, so a rollout never left a payout half-applied."
+  },
+  {
+   "kind": "coding",
+   "ttft": 1064,
+   "sentence": 1074,
+   "total": 1278,
+   "tokPerSec": 1119,
+   "promptChars": 5746,
+   "problems": [],
+   "words": 84,
+   "text": "**Q: Write a function to find the first non-repeating character in a string**\n\nTwo passes: count every character, then scan left to right for the first count of one.\n\n- **Idea:** fixed **26-slot count array** (or a hash map for full ASCII/Unicode), then a second pass returns the first char with count 1.\n- **Complexity:** **O(n)** time, **O(1)** extra space with the array.\n- **Edge case:** no unique character — return **'\\0'**; empty string hits the same path.\n- **Alternative:** one pass storing first index plus counts, then take the minimum index — same O(n), more bookkeeping.\n\n```cpp\n#include <string>\n#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    char firstUniqChar(string s) {\n        vector<int> count(26, 0);\n        for (char c : s) {\n            count[c - 'a']++;\n        }\n        for (char c : s) {\n            if (count[c - 'a'] == 1) {\n                return c;\n            }\n        }\n        return '\\0';\n    }\n};\n```"
+  },
+  {
+   "kind": "fact",
+   "ttft": 1085,
+   "sentence": 1085,
+   "total": 1205,
+   "tokPerSec": 1994,
+   "promptChars": 5729,
+   "problems": [],
+   "words": 141,
+   "text": "**Q: What's the difference between a process and a thread?**\n\nA process is an isolated unit with its own address space; a thread is a unit of execution inside a process that shares that memory.\n\n- **Isolation:** processes can't touch each other's memory without IPC; threads share heap and globals directly.\n- **Cost:** forking a process is heavier than spawning a thread — separate page tables, separate runtime.\n- **Failure:** a crashing thread takes the whole process down; a crashing process usually doesn't hurt its neighbours.\n- **Scheduling:** the OS schedules threads; both are preemptible, but threads context-switch cheaper.\n- **Communication:** threads share state, so you need locks; processes use sockets, pipes or shared memory.\n\nIn my payouts service at **Lumen Pay**, the Go runtime multiplexes thousands of **goroutines** onto a handful of OS threads — cheap concurrency, but shared memory means I still had to guard the payout state carefully."
+  },
+  {
+   "kind": "design-tradeoff",
+   "ttft": 1096,
+   "sentence": 1101,
+   "total": 1269,
+   "tokPerSec": 1436,
+   "promptChars": 5743,
+   "problems": [],
+   "words": 154,
+   "text": "**Q: When would you pick a composite index over two separate single-column indexes?**\n\nWhen one query filters on both columns together and needs them ordered — a composite index does the filter and the sort in one scan.\n\n- **Leftmost prefix rule**: `(status, created_at)` also serves queries on `status` alone, but not `created_at` alone — so it can replace the single-column index on the leading column.\n- **Two single-column indexes** force Postgres into a **bitmap AND**, which costs extra work and gives you no ordering, so an `ORDER BY` still needs a sort.\n- **Covering**: if the index holds every column the query touches, you get an **index-only scan** and skip the heap entirely.\n- **Cost**: more write amplification and storage, so I only add one when a real query shape justifies it.\n\nOn **Lumen Pay** the payouts table is queried as \"pending payouts, oldest first\" — I'd index `(status, created_at)` so that filter and ordering come from one index rather than two indexes plus a sort."
+  },
+  {
+   "kind": "follow-up",
+   "ttft": 1188,
+   "sentence": 1190,
+   "total": 1326,
+   "tokPerSec": 1465,
+   "promptChars": 6165,
+   "problems": [],
+   "words": 124,
+   "text": "**Q: Why does the idempotency key still work when two workers grab the same payout?**\n\nBecause the **unique constraint**, not the check, is the arbiter — the database serialises the two inserts.\n\n- Both workers try to **insert the key**; Postgres lets exactly one commit.\n- The loser gets a **unique violation** and treats it as \"already claimed\" — it backs off instead of calling the bank.\n- The check-then-insert alone would race; the constraint closes that **TOCTOU** window.\n- I insert the key **before** the bank call, so a crash mid-call still leaves the claim behind.\n\nAt Lumen Pay the payout row carries the key, so a retry after a timeout hits the constraint and returns the existing payout instead of paying twice — that's what let me move from nightly batches to the queue without double-paying anyone."
+  },
+  {
+   "kind": "behavioural",
+   "ttft": 1515,
+   "sentence": 1521,
+   "total": 1534,
+   "tokPerSec": 10712,
+   "promptChars": 6168,
+   "problems": [],
+   "words": 137,
+   "text": "**Q: Tell me about a time I disagreed with my manager.**\n\n**Situation:** At **Lumen Pay** my manager wanted to keep the **nightly batch** payout model and just tune it, because a rewrite felt risky.\n\n**Task:** I owned the payouts service and believed batching was the root cause of the **9-hour** delay, not a tuning problem.\n\n**Action:** I didn't argue in the abstract — I wrote a short design doc with a **queue-based** path, ran it as a **shadow** alongside the batch job, and brought the comparison numbers to our 1:1. I framed it as a reversible experiment with a rollback plan, so the risk was bounded.\n\n**Result:** He approved the pilot, we cut over, and average payout delay went from **9 hours to 4 minutes**. The lesson I took: disagree with **data and a cheap test**, not with opinion — and commit fully once the decision is made."
+  },
+  {
+   "kind": "resume",
+   "ttft": 1066,
+   "sentence": 1068,
+   "total": 1208,
+   "tokPerSec": 1641,
+   "promptChars": 5717,
+   "problems": [],
+   "words": 139,
+   "text": "**Q: Which project are you most proud of?**\n\nThe **payouts queue migration** at **Lumen Pay** — it's the one where the architecture change showed up directly in a customer-visible number.\n\n- **Situation:** Payouts ran as **nightly batches** in Go on Kubernetes, so a merchant requesting a payout at 9am waited until the next run.\n- **Task:** I owned moving it to a **queue-driven** flow on **Postgres and Redis** without breaking idempotency or double-paying anyone.\n- **Action:** I designed an at-least-once queue with an idempotency key per payout, made the consumer replay-safe, and ran it **shadow-mode** alongside the batch before cutting over.\n- **Result:** Average payout delay went from **9 hours to 4 minutes**, and the replay-safe consumer meant retries never produced a duplicate payment.\n\nWhat I'm actually proud of is the **cutover discipline** — shadow traffic first, then a gradual rollout — not just the latency win."
+  },
+  {
+   "kind": "garbled",
+   "ttft": 1118,
+   "sentence": 1126,
+   "total": 1354,
+   "tokPerSec": 1048,
+   "promptChars": 5725,
+   "problems": [],
+   "words": 148,
+   "text": "**Q: How does Kubernetes handle rolling deployments?**\n\nKubernetes rolls a Deployment out pod by pod, gated by readiness, so traffic never hits an unready pod.\n\n- **RollingUpdate strategy** replaces pods incrementally — `maxSurge` and `maxUnavailable` control how many extra or missing pods are allowed at once.\n- **Readiness probes** are the real gate: a new pod only joins the Service endpoints once it passes, and old pods are only torn down after that.\n- **`kubectl rollout status` / `rollout undo`** give me a live view and a one-command rollback to the previous ReplicaSet.\n- **Graceful shutdown** matters as much as startup — I handle `SIGTERM`, stop taking new work, and let in-flight requests drain within `terminationGracePeriodSeconds`.\n\nOn my **payouts service** at Lumen Pay, that combination is what let me ship the queue-based payout path without dropping a single in-flight payout during rollout — the readiness probe plus drain logic was the piece that actually mattered."
+  },
+  {
+   "kind": "coding",
+   "ttft": 950,
+   "sentence": 1080,
+   "total": 1220,
+   "tokPerSec": 911,
+   "promptChars": 5746,
+   "problems": [],
+   "words": 70,
+   "text": "**Q: Write a function to find the first non-repeating character in a string**\n\nTwo passes: count each character, then scan left to right for the first count of one.\n\n- **Approach:** fixed **256-slot array** as the hash map — O(1) lookups, no hashing overhead.\n- **Complexity:** **O(n)** time, **O(1)** extra space.\n- **Edge case:** returns **-1** for empty strings or all-repeating input.\n\n```cpp\n#include <string>\n#include <vector>\nusing namespace std;\n\nclass Solution {\npublic:\n    int firstUniqChar(string s) {\n        vector<int> count(256, 0);\n        for (char c : s) {\n            count[static_cast<unsigned char>(c)]++;\n        }\n        for (int i = 0; i < static_cast<int>(s.size()); i++) {\n            if (count[static_cast<unsigned char>(s[i])] == 1) {\n                return i;\n            }\n        }\n        return -1;\n    }\n};\n```\n\n- **Alternative:** one pass with an **unordered_map** storing index plus a seen-flag, which avoids the second scan but uses more memory."
+  }
+ ]
+}
