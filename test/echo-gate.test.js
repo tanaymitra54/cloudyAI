@@ -4,7 +4,8 @@
 // not be transcribed as the user's, and the user's own voice must survive.
 
 const assert = require('assert');
-const { EchoGate, isEchoOf } = require('../src/main/audio/EchoGate');
+const { EventEmitter } = require('events');
+const { EchoGate, isEchoOf, untilHeard } = require('../src/main/audio/EchoGate');
 
 const FRAME = 320;
 const ROOM = 0.001;
@@ -254,6 +255,19 @@ check('the microphone is left alone once system audio stops arriving', () => {
   const heard = [];
   for (let at = 0; at + 320 <= own.length; at += 320) heard.push(gate.process(own.subarray(at, at + 320)));
   assert.deepStrictEqual(heard.slice(26).flatMap((f) => [...f]), [...own.subarray(26 * 320)]);
+});
+
+check('untilHeard waits only while their overlapping sentence has no words yet', () => {
+  const them = (live) => Object.assign(new EventEmitter(), { inFlight: () => live });
+  assert.strictEqual(untilHeard(null, 2000), null);
+  assert.strictEqual(untilHeard(them(null), 2000), null);
+  assert.strictEqual(untilHeard(them({ text: 'Can you', start: 1000 }), 2000), null);
+  assert.strictEqual(untilHeard(them({ text: '', start: 2500 }), 2000), null, 'they started after me');
+  const silent = them({ text: '', start: 1000 });
+  assert.ok(untilHeard(silent, 2000, 10) instanceof Promise);
+  assert.strictEqual(silent.listenerCount('partial'), 1);
+  silent.emit('partial', 'Can you explain');
+  assert.strictEqual(silent.listenerCount('partial') + silent.listenerCount('final'), 0);
 });
 
 console.log(`\n${failures ? `${failures}/${total} FAILED` : 'all echo gate cases passed'}`);

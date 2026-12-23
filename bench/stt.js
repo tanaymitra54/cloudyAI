@@ -42,7 +42,7 @@ const { pickQuestion } = require(path.join(SRC, 'src/main/pick'));
 const { DEFAULTS, resolveModelPath } = require(path.join(SRC, 'src/main/config'));
 const speechModels = require(path.join(SRC, 'src/main/stt/models'));
 const gateFile = path.join(SRC, 'src/main/audio/EchoGate.js');
-const { EchoGate = null, isEchoOf = null } = fs.existsSync(gateFile) ? require(gateFile) : {};
+const { EchoGate = null, isEchoOf = null, untilHeard = null } = fs.existsSync(gateFile) ? require(gateFile) : {};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -103,7 +103,9 @@ async function runScenario(fx, voiceCfg, shared) {
     v.on('error', (m) => console.error(`  [${speaker}] ${m}`));
     v.on('dropped', () => (side.dropped += 1));
     v.on('partial', (text) => side.captions.push({ at: now(), text }));
-    v.on('final', (text, meta) => {
+    v.on('final', async (text, meta) => {
+      const wait = untilHeard && speaker === 'me' && untilHeard(sides.them.v, meta.speechEndAt);
+      if (wait) await wait;
       if (isEchoOf && speaker === 'me' && isEchoOf({ text, start: meta.speechStartAt, end: meta.speechEndAt }, heardFromThem())) return;
       side.finals.push({ at: now(), text, start: meta.speechStartAt - t0, end: meta.speechEndAt - t0, decodeMs: meta.decodeMs });
       side.turns.push({ role: 'user', source: 'voice', text, at: meta.speechEndAt, utteranceId: meta.utteranceId, speaker });

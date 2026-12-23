@@ -47,7 +47,7 @@ const { CloudyAudio } = require('./audio/CloudyAudio');
 const { MouseClicks } = require('./mouse/MouseClicks');
 const { TopmostGuard } = require('./mouse/TopmostGuard');
 const { AnswerEngine } = require('./llm');
-const { EchoGate, isEchoOf } = require('./audio/EchoGate');
+const { EchoGate, isEchoOf, untilHeard } = require('./audio/EchoGate');
 const { pickForAnswer, shouldSkipAnswer, conversationFor, CONVERSATION_MAX_CHARS } = require('./pick');
 const sessionHistory = require('./session');
 
@@ -1295,7 +1295,13 @@ function ensureVoice(speaker, baseCfg) {
     lastActiveVoice = v;
     overlaySend('tanay:caption', { text, speaker });
   });
-  v.on('final', (text, meta = {}) => {
+  v.on('final', async (text, meta = {}) => {
+    const wait = speaker === 'me' && untilHeard(themVoice, meta.speechEndAt);
+    if (wait) {
+      const session = v._session;
+      await wait;
+      if (session !== v._session) return; // cleared or stopped meanwhile
+    }
     if (speaker === 'me' && isEcho(text, meta.speechStartAt, meta.speechEndAt)) {
       overlaySend('tanay:caption', { text: '', speaker });
       return;

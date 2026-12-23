@@ -227,4 +227,25 @@ function inOrder(a, b) {
   return row[b.length];
 }
 
-module.exports = { EchoGate, isEchoOf };
+/**
+ * A slow engine can finish a scrap of echo before it has decoded one word of
+ * what the other side is saying, leaving nothing to compare. Only then, wait
+ * for their first words. Returns null when there is no reason to wait.
+ */
+function untilHeard(them, spokenBy, limitMs = 1500) {
+  const live = them?.inFlight();
+  if (!live || live.text || live.start >= spokenBy) return null;
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      them.removeListener('partial', done);
+      them.removeListener('final', done);
+      resolve();
+    };
+    const timer = setTimeout(done, limitMs);
+    them.once('partial', done);
+    them.once('final', done);
+  });
+}
+
+module.exports = { EchoGate, isEchoOf, untilHeard };

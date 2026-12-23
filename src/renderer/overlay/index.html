@@ -23,8 +23,8 @@
          toolbar. The window follows the panel's height (see fitWindow). -->
     <div class="panel" id="panel">
       <div class="ask">
-        <textarea id="prompt" rows="1" autocomplete="off" aria-label="Ask a question" placeholder="Ask anything" title="⏎ or ⌘↵ to send, Shift+⏎ for a new line"></textarea>
-        <button type="button" class="cap send" id="send" title="Send text and screenshots (⌘↵)" aria-label="Send"><svg aria-hidden="true"><use href="#i-return" /></svg></button>
+        <textarea id="prompt" rows="1" autocomplete="off" aria-label="Ask a question" placeholder="Ask anything" title="⏎ to send, Shift+⏎ for a new line"></textarea>
+        <button type="button" class="cap send" id="send" title="Send text and screenshots" aria-label="Send"><svg aria-hidden="true"><use href="#i-return" /></svg></button>
       </div>
       <div class="shots" id="shots" hidden></div>
 
@@ -61,13 +61,13 @@
       <div class="bar">
         <img class="mark" id="mark" src="../../../assets/icon.png" alt="StackyAI" width="24" height="24" />
         <div class="tools">
-          <button type="button" class="tool" id="shot" title="Add a screenshot of the active screen (⌘⇧S)" aria-label="Add a screenshot"><svg aria-hidden="true"><use href="#i-image" /></svg></button>
-          <button type="button" class="tool" id="hide" title="Hide overlay (⌘⇧A)" aria-label="Hide overlay"><svg aria-hidden="true"><use href="#i-eye" /></svg></button>
+          <button type="button" class="tool" id="shot" title="Add a screenshot of the active screen" aria-label="Add a screenshot"><svg aria-hidden="true"><use href="#i-image" /></svg></button>
+          <button type="button" class="tool" id="hide" title="Hide overlay" aria-label="Hide overlay"><svg aria-hidden="true"><use href="#i-eye" /></svg></button>
           <button type="button" class="tool" id="settings" title="Settings" aria-label="Settings"><svg aria-hidden="true"><use href="#i-sliders" /></svg></button>
-          <button type="button" class="tool" id="clear" title="Clear conversation (⌘⇧R)" aria-label="Clear conversation"><svg aria-hidden="true"><use href="#i-trash" /></svg></button>
+          <button type="button" class="tool" id="clear" title="Clear conversation" aria-label="Clear conversation"><svg aria-hidden="true"><use href="#i-trash" /></svg></button>
           <span class="rule" aria-hidden="true"></span>
           <button type="button" class="tool" id="talk" title="Show the transcript" aria-label="Transcript" aria-pressed="false"><svg aria-hidden="true"><use href="#i-lines" /></svg></button>
-          <button type="button" class="listen" id="listen" title="Start / stop listening (⌘⇧L)"><svg class="wave" aria-hidden="true"><use href="#i-wave" /></svg><i class="stop" aria-hidden="true"></i><span id="listenText">Listen</span></button>
+          <button type="button" class="listen" id="listen" title="Start / stop listening"><svg class="wave" aria-hidden="true"><use href="#i-wave" /></svg><i class="stop" aria-hidden="true"></i><span id="listenText">Listen</span></button>
         </div>
         <button type="button" class="now-answer" id="answerNow" title="Answer the last thing they asked"><span>Answer</span><span class="keys" id="keys" aria-hidden="true"></span></button>
       </div>

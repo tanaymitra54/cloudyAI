@@ -111,7 +111,7 @@ Recording. After a rebuild the old row can be deleted with the **−** button.
 
 ## Settings
 
-Click the **⚙** button in the panel header, or *Settings…* in the menu-bar menu.
+Click the sliders button in the panel's toolbar, or *Settings…* in the menu-bar menu.
 Changes apply immediately — no restart.
 
 - **Shortcuts** — click a binding, press the new combination, Save. Escape cancels.
@@ -129,7 +129,7 @@ Changes apply immediately — no restart.
   most three bullets before it. Other languages only if you type that request.
   The overlay colours the block (keywords, types, functions, strings, numbers,
   comments) and labels it **C++**.
-- **Engine / audio sources** — Parakeet on the Neural Engine (default) or
+- **Engine / audio sources** — Bark on the Neural Engine (default), Qwen3-ASR or
   whisper.cpp; **system audio** and **microphone** are independent checkboxes and
   can both be on. Both sides of the call are transcribed at the same time, each
   with its own voice-activity detection and speaker label. Switching restarts
@@ -162,12 +162,17 @@ thing.
 | `⌘↵` | send the typed question + queued screenshots |
 | `⌘⇧A` | show / hide the overlay |
 | `⌘⇧L` | start / stop listening |
-| `⌘⇧R` | clear the transcript |
+| `⌘⇧R` | clear the conversation |
 | `⌘⇧↵` | answer the last thing said, no question check |
 
-The panel has two panes: the **live conversation** on the left, as chat bubbles
-(your microphone on the left, system audio on the right), and the
-**answer** to the last detected question on the right.
+The panel is one floating bar: type at the top, tools at the bottom. It is about
+100 px tall until there is something to read, then grows to fit the answer (up to
+`overlay.height`) and shrinks back. The question sits in a bubble with the answer
+under it. A single line above the tools shows what is being said right now, and
+the lines button opens the full transcript. **Answer** does the same as `⌘J`.
+
+On macOS the panel is blurred glass. With *Reduce transparency* on in System
+Settings → Accessibility, and on Windows, it is solid.
 
 ## Mouse control
 
@@ -179,7 +184,7 @@ lockdown app blocks. Everything important is also reachable with a mouse.
 | **Three left-clicks anywhere** (Windows) | show / hide the panel |
 | Left-click the tray icon | show / hide the panel |
 | Right-click the tray icon | answer the last question, start/stop listening, settings, provider, quit |
-| Click the panel header | listen, screenshot, clear, settings, hide |
+| Click the panel's toolbar | answer, listen, transcript, screenshot, clear, settings, hide |
 | Click the composer | type a question, send, attach a screenshot |
 
 **Three clicks anywhere** is on by default on Windows. It needs a global hook,
@@ -284,7 +289,7 @@ request — it would throw away tokens already on screen.
 
 ```
 system audio ── ScreenCaptureKit helper (16 kHz) ──┐
-                                                    ├─► two CloudyVoice VADs ──► utterances ──► shared CloudyEar (Parakeet, ANE) ──► text
+                                                    ├─► two CloudyVoice VADs ──► utterances ──► shared CloudyEar (Bark, ANE) ──► text
 microphone ── capture renderer + AudioWorklet ─────┘                                    └── whisper-cli fallback
                                                                                         └── live caption per speaker
         ▼
@@ -293,12 +298,16 @@ microphone ── capture renderer + AudioWorklet ─────┘            
 
 - **Both sides are captured.** The system loopback gives the other participant
   digitally; the microphone gives your voice. Each has its own VAD and speaker
-  label, and both share one Parakeet model so memory does not double.
-- `silenceMs` (500 ms) closes an utterance; `maxSegmentMs` (15 s) forces a cut on
-  continuous speech. The endpointing is deliberately shorter than the old
-  700 ms: system audio is clean, and the final decode is ~140 ms.
-- The question heuristic is advisory only: it decides whether the footer calls
-  a line a question, never whether ⌘J spends a request.
+  label, and both share one Bark model so memory does not double.
+- An utterance is decoded about 200 ms into a pause and that text is ready for ⌘J
+  at once. It is committed after 300 ms of silence when it reads as finished,
+  500 ms when unsure and 1000 ms when it clearly stops mid-sentence. If speech
+  resumes, the early text is dropped and the question stays whole.
+- Speech longer than `maxSegmentMs` (28 s, 20 s on Qwen) is cut at its quietest
+  recent point, not mid-word.
+- With loudspeakers, the interviewer's voice also reaches the microphone. The
+  echo is recognised by its waveform and turned down before transcription.
+- The question heuristic is advisory only: it scores lines, never whether ⌘J spends a request.
 - Starting a new request cancels the previous one. A stale answer mid-call is
   worse than none.
 
@@ -350,9 +359,8 @@ If the helper is missing, StackyAI falls back to whisper.cpp and says so instead
 of going silent. Force the fallback any time in Settings → Transcription →
 Engine.
 
-Measured on this M1 / 8 GB: a 3.4 s question decoded in ~110 ms with Parakeet TDT
-v2 warm, against ~520 ms for whisper.cpp base.en, which also reloads its model on
-every utterance. The Bark numbers are not yet re-measured.
+Accuracy and speed of all three engines, before and after the latest rework, are
+in [docs/benchmark.md](docs/benchmark.md).
 
 ## Configuration
 
@@ -360,18 +368,19 @@ every utterance. The Bark numbers are not yet re-measured.
 
 ```jsonc
 {
-  "provider": "deepseek",            // opencode-go | commandcode-api | deepseek | opencode | commandcode
+  "provider": "opencode-go",         // opencode-go | commandcode-api | deepseek | opencode | commandcode
   "commandCodeApi": { "apiKey": "", "baseUrl": "https://api.commandcode.ai/provider/v1", "model": "deepseek/deepseek-v4.1-flash-ultrafast" },
   "deepseek": { "apiKey": "", "baseUrl": "https://api.deepseek.com", "model": "deepseek-chat" },
   "opencode":  { "bin": "opencode",  "model": "deepseek/deepseek-chat", "timeoutMs": 90000 },
   "commandcode": { "bin": "commandcode", "args": ["-p", "{prompt}"], "timeoutMs": 90000 },
   "cloudyvoice": { "engine": "parakeet", "source": "system",
                   "qwenLanguage": "auto", "qwenPython": "", "qwenModelPath": "",
-                  "qwenSilenceMs": 300, "qwenMaxSegmentMs": 8000,
+                  "qwenSilenceMs": 300, "qwenMaxSegmentMs": 20000,
                   "bin": "whisper-cli", "modelPath": "", "threads": 4, "language": "en",
-                  "silenceMs": 300, "minSpeechMs": 250, "maxSegmentMs": 15000,
-                  "partialEveryMs": 350, "partialTailMs": 9000 },
-  "overlay": { "width": 720, "height": 620, "opacity": 0.96 },
+                  "silenceMs": 300, "unsureSilenceMs": 500, "openSilenceMs": 1000,
+                  "earlyDecodeMs": 200, "minSpeechMs": 250, "maxSegmentMs": 28000,
+                  "partialEveryMs": 350, "partialTailMs": 14500 },
+  "overlay": { "width": 690, "height": 680, "opacity": 1 },  // height is the most it grows to
   "profile": "interview",            // interview | sales | generic
   "resumePath": ""                   // absolute path to a .txt/.md resume, optional
 }
@@ -380,9 +389,9 @@ every utterance. The Bark numbers are not yet re-measured.
 The API key is read from `OPENCODE_API_KEY`, `COMMANDCODE_API_KEY`, or
 `DEEPSEEK_API_KEY` when present, so it never has to be written to disk.
 
-### Why DeepSeek is the default
+### Direct HTTPS or a CLI
 
-A direct HTTPS call answers in ~0.5-1.5 s. The CLI backends spawn a fresh
+A direct HTTPS call starts answering in about a second. The CLI backends spawn a fresh
 process per answer (~2-5 s), which is too slow for live use but useful when you
 want the agent's full tool access. `opencode` is called as
 `opencode run --format json --model <model> <prompt>`; `commandcode` uses the
@@ -396,11 +405,11 @@ npm test             # LLM, detection, picker, VAD lifecycle, tray
 npx electron . --composer-test   # typed box, Enter-to-send, screenshot queue + Send
 npx electron . --settings-test   # session-context controls and CV/JD bridge
 npx electron . --shot-test       # capture the screen, save the image, answer from it
-npm run build:ear    # compile the Parakeet helper (Swift package)
+npm run build:ear    # compile the Bark helper (Swift package)
 npm run build:audio  # compile the system-audio helper (ScreenCaptureKit)
 npx electron . --sysaudio-test   # capture system audio, report frames + RMS
-npx electron . --listen-test     # system audio -> VAD -> Parakeet -> transcript
-CLOUDY_ENGINE=parakeet node test/cloudyvoice.test.js /tmp/q.wav   # real VAD + Parakeet
+npx electron . --listen-test     # system audio -> VAD -> Bark -> transcript
+CLOUDY_ENGINE=parakeet node test/cloudyvoice.test.js /tmp/q.wav   # real VAD + Bark
 npm run test:stt -- /path/to/16k-mono.wav   # real VAD + whisper pass
 ```
 
@@ -412,8 +421,12 @@ afconvert -f WAVE -d LEI16@16000 -c 1 /tmp/q.aiff /tmp/q.wav
 npm run test:stt -- /tmp/q.wav
 ```
 
-Measured on this M1 / 8 GB: 3.4 s of speech → final transcript 1.3 s after the
-utterance closed (including the 380 ms silence window).
+Benchmarks (synthetic voices, no call data; the answer bench spends API calls):
+
+```bash
+node bench/stt.js --engine bark -v
+node bench/answer.js --provider commandcode-api
+```
 
 ### If `npm install` leaves Electron broken
 
@@ -431,7 +444,7 @@ unzip it into `node_modules/electron/dist`, and write
 
 ## Choosing a provider
 
-Four backends, switchable from the menu-bar menu at runtime:
+Five backends, switchable from the menu-bar menu at runtime:
 
 | Provider | Path | Typical latency |
 |---|---|---|
@@ -465,24 +478,20 @@ question no matter how fast it fails. Set the winner in `opencodeGo.model`.
 
 ## Measured performance
 
-M1, 8 GB, measured rather than estimated, with the system-audio path:
+M1, 8 GB, default engine (Bark), synthetic voices, from [docs/benchmark.md](docs/benchmark.md):
 
-| Stage | Time |
-|---|---|
-| pause that closes an utterance | 500 ms |
-| Parakeet decode (~6 s question, measured) | **143 ms** |
-| speech end → transcript in the panel (measured) | **643 ms** |
-| transcript → first answer token | 1.4–3.0 s (provider) |
+| | Median | Slowest 5% |
+|---|---|---|
+| speech end → text ⌘J can use | already there | 315 ms |
+| speech end → line committed | 475 ms | 526 ms |
+| ⌘J → first answer token (`commandcode-api`) | 1.1 s | 1.5 s |
 
-Before this pass the same pipeline used a 700 ms pause, a 100 ms chunk
-quantiser, an 8 s caption tail and a caption decode that could sit in front of
-the final. That put stop→final around 1.0–1.1 s.
+Real calls have worse audio than synthetic voices, so expect more word errors
+than the benchmark shows.
 
-Endpointing is configurable (`cloudyvoice.silenceMs`). 500 ms is the balance
-used here: shorter starts splitting questions at natural breaths.
+### Why `deepseek-v4.1-flash` was picked
 
-### Why `deepseek-v4.1-flash` is the default
-
+An older ranking, not repeated in the latest rework.
 `test/opencodego.bench.js` ranked all 30 models on the Go plan by time to first
 token, counting only models that returned real text:
 
@@ -524,11 +533,10 @@ requires a real `?` and 5+ words — an early version answered
 
 ## Accuracy notes
 
-- **Segmentation was the real accuracy bug.** A 260 ms pause used to end an
-  utterance, so a sentence with a breath in the middle became two fragments,
-  each decoded without the other's context. The window is now 700 ms and the
-  maximum segment 15 s, so long interviewer questions stay whole.
-- Finals run `ggml-base.en`; `ggml-small.en` is selectable in Settings for a
+- **Segmentation matters more than the model.** Cutting at every breath leaves
+  fragments that are each decoded without the other's context, so the pause that
+  ends a line depends on whether the words so far read as finished.
+- With whisper.cpp, finals run `ggml-base.en`; `ggml-small.en` is selectable in Settings for a
   slower, more accurate pass.
 - A domain prompt biases decoding toward interview vocabulary (Kubernetes,
   throughput, hash map, complexity…), which fixes the usual "threat" for
@@ -542,11 +550,11 @@ requires a real `?` and 5+ words — an early version answered
 
 The panel is not only a listener:
 
-- **Type in the box at the bottom** and press `⏎` (`⇧⏎` for a new line). The
+- **Type in the box at the top** and press `⏎` (`⇧⏎` for a new line). The
   text goes to the model exactly as written, with no waiting for speech and no
   question detection.
-- **`📷` captures the screen under the pointer** and queues it as a thumbnail
-  preview above the composer. Capture as many as you need (up to 5); click a
+- **The picture button captures the screen under the pointer** and queues it as a
+  thumbnail under the text box. Capture as many as you need (up to 5); click a
   thumbnail for a full-size look, `×` to drop one. Nothing is sent until you
   press `↵` / Send — the batch goes out with whatever text is in the box.
   If the box is empty, StackyAI reads the screenshots and answers the most
@@ -593,12 +601,12 @@ anchored in specifics rather than broad generalities.
 
 ## The transcript
 
-The panel shows **everything that was heard**, not a trimmed line:
+Everything that was heard is kept, not a trimmed line:
 
-- finished utterances are appended to a scrollable transcript that auto-scrolls
-  to the newest line, so the full paragraph the interviewer said stays readable;
-- the in-progress caption sits beneath it in italics and is replaced by the
-  final text when the utterance closes;
+- finished lines are listed under **Them** and **You** behind the lines button,
+  following the newest one until you scroll up;
+- the line above the toolbar shows live captions for whoever is speaking, both at
+  once when they overlap;
 - ⌘⇧R clears both.
 
 ## How a long question is picked
@@ -673,9 +681,9 @@ is ad-hoc signed, so macOS asks again after every rebuild.
 - **System audio requires Screen & System Audio Recording permission.** If it is
   denied, capture fails closed with an instruction — it never silently falls
   back to the microphone.
-- **A rebuild needs the permission granted again** (ad-hoc signing has no stable
-  team identity). Delete the old StackyAI row with **−** if a stale, generic-icon
-  row is left behind, then grant the new prompt once.
+- **Permissions survive a rebuild** when it is signed with the same local or
+  Developer ID certificate. An ad-hoc signed build needs them granted again:
+  delete the old StackyAI row with **−** first if a stale one is left behind.
 - **Both sources are on by default.** The system loopback transcribes the other
   participant; the microphone transcribes you. Each can be turned off in
   Settings → Audio sources.
@@ -684,7 +692,7 @@ is ad-hoc signed, so macOS asks again after every rebuild.
   Content protection is still best-effort on older macOS versions.
 - Screenshot answering needs a vision model: `opencode-go` handles images,
   DeepSeek's chat API does not.
-- whisper.cpp is only the fallback now. Parakeet beats it on English accuracy and
+- whisper.cpp is only the fallback now. Bark beats it on English accuracy and
   latency; keep whisper for machines where the helper cannot be built.
 
 ## Files
@@ -694,11 +702,12 @@ src/main/index.js            app lifecycle, IPC, answer flow
 src/main/windows.js          overlay + capture windows, tray
 src/main/pick.js             which utterance ⌘J answers (tested in isolation)
 src/main/stt/CloudyVoice.js  VAD + utterance segmentation
-src/main/stt/CloudyEar.js    long-lived Parakeet helper client
+src/main/stt/CloudyEar.js    long-lived Bark helper client
+src/main/audio/EchoGate.js   keeps the interviewer's voice out of your microphone line
 native/CloudyEar/            Swift package: Underdog Bark 3.0 Clean via FluidAudio
 src/main/audio/CloudyAudio.js  system-audio helper client (PCM frames)
 native/CloudyAudio/          Swift package: ScreenCaptureKit system audio only
-scripts/build-ear.sh         builds the Parakeet helper
+scripts/build-ear.sh         builds the Bark helper
 scripts/build-audio.sh       builds the system-audio helper
 src/main/llm/*               DeepSeek SSE + CLI backends
 src/main/prompts.js          prompt profiles
