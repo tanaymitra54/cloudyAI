@@ -32,9 +32,10 @@ const PRECONNECT_EVERY_MS = 20000;
  * moves, connections just go back to the short default.
  */
 async function keepConnectionsOpen() {
-  const key = Symbol.for('undici.globalDispatcher.1');
   try {
     await fetch('data:,'); // the dispatcher only exists after a first call
+    // Electron's Node uses the first name, newer ones the second.
+    const key = [1, 2].map((n) => Symbol.for(`undici.globalDispatcher.${n}`)).find((k) => globalThis[k]?.constructor.name === 'Agent');
     globalThis[key] = new globalThis[key].constructor({ keepAliveTimeout: 60000 });
   } catch {
     // Slower first token after a pause, nothing else.

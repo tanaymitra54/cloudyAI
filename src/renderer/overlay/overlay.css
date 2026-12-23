@@ -3,7 +3,7 @@
    Surfaces are translucent: on macOS the window behind is blurred by the system
    (see createOverlay), elsewhere .solid makes them opaque enough to read. */
 :root {
-  --glass: rgba(9, 14, 15, 0.68);
+  --glass: rgba(9, 14, 15, 0.74);
   --text: #fff;
   --soft: rgba(255, 255, 255, 0.88);
   --muted: rgba(255, 255, 255, 0.66);
@@ -88,7 +88,7 @@ button {
   border: 0;
   outline: 0; /* the caret shows focus; it is the only text field here */
 }
-.ask textarea::placeholder { color: rgba(255, 255, 255, 0.72); }
+.ask textarea::placeholder { color: rgba(255, 255, 255, 0.8); }
 
 .cap { display: grid; place-items: center; width: 32px; height: 32px; color: var(--text); background: var(--cap); }
 .cap:hover { background: var(--cap-hover); }
@@ -248,7 +248,7 @@ kbd { min-width: 28px; height: 28px; padding: 0 6px; font: 500 13px/28px var(--s
   padding: 16px;
   border: 0;
   border-radius: 16px;
-  background: rgba(9, 14, 15, 0.94);
+  background: #0b1011;
 }
 .lightbox[open] { display: grid; place-items: center; }
 .lightbox::backdrop { background: none; }
