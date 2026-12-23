@@ -220,7 +220,7 @@ class CloudyQwen extends EventEmitter {
   }
 
   // ------------------------------------------------------------ live streams
-  startStream(id, language = 'auto', onPartial = null) {
+  startStream(id, language = 'auto', onPartial = null, context = '') {
     const key = String(id);
     const previous = this.streams.get(key);
     if (previous) {
@@ -254,7 +254,7 @@ class CloudyQwen extends EventEmitter {
       .then(() => {
         if (this.streams.get(key) !== stream) return;
         stream.started = true;
-        this.write({ type: 'stream_start', id: key, language });
+        this.write({ type: 'stream_start', id: key, language, context });
         if (stream.closing) {
           if (stream.endInner) stream.endInner();
         } else {

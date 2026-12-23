@@ -6,7 +6,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('tanaySystem', {
   send: (arrayBuffer) => ipcRenderer.send('tanay:system-audio', arrayBuffer),
   fail: (message) => ipcRenderer.send('tanay:system-error', String(message)),
-  onCommand: (cb) => ipcRenderer.on('tanay:system-command', (_e, cmd) => cb(cmd)),
+  // "Ready" means the page is listening. Announcing it when this preload ran let
+  // a start sent at launch arrive before the page's handler, and get lost.
+  onCommand: (cb) => {
+    ipcRenderer.on('tanay:system-command', (_e, cmd) => cb(cmd));
+    ipcRenderer.send('tanay:system-ready');
+  },
 });
-
-ipcRenderer.send('tanay:system-ready');

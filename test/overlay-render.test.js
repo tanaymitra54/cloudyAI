@@ -5,7 +5,7 @@
 // than a wall of plain text or a half-rendered fence while it streams.
 
 const assert = require('assert');
-const { render, highlightCpp } = require('../src/renderer/overlay/render');
+const { render, splitAnswer, highlightCpp } = require('../src/renderer/overlay/render');
 
 let failures = 0;
 let total = 0;
@@ -91,6 +91,43 @@ check('prose, bullets and inline code still render', () => {
   assert.strictEqual((html.match(/<li>/g) || []).length, 2);
 });
 
+check('the Q line leaves the body and becomes the header question', () => {
+  const { question, body } = splitAnswer('**Q: How do you shard `users`?**\n\nI shard by tenant.');
+  assert.strictEqual(question, 'How do you shard users?');
+  assert.strictEqual(body.trim(), 'I shard by tenant.');
+  assert.strictEqual(splitAnswer('**On screen: a failing test**\nFix it.').question, 'a failing test');
+});
+
+check('a half-streamed Q line is never shown, other text always is', () => {
+  for (const part of ['', '*', '**Q', '**Q: How do', '**On scr', '**On screen: a te']) {
+    assert.deepStrictEqual(splitAnswer(part), { question: '', body: '' }, part);
+  }
+  assert.strictEqual(splitAnswer('**Idea:** hash map').body, '**Idea:** hash map');
+  assert.strictEqual(splitAnswer('waiting for a question.').body, 'waiting for a question.');
+  assert.strictEqual(splitAnswer('**Q: never closed\nanswer').body, '**Q: never closed\nanswer');
+});
+
+check('only the first sentence is the lead', () => {
+  const html = render('I would start with a **token bucket** per tenant. Then I add Redis.\n- one\n\nLater text.');
+  assert.match(html, /^<p class="lead">I would start with a <strong>token bucket<\/strong> per tenant\.<\/p><p>Then I add Redis\.<\/p>/);
+  assert.strictEqual((html.match(/class="lead"/g) || []).length, 1);
+  assert.doesNotMatch(render('- bullet first\n\nthen prose'), /lead/);
+  assert.match(render('I moved it to **Postgres 16. That cut** latency.'), /<strong>Postgres 16\. That cut<\/strong>/);
+});
+
+check('STAR lines become named parts, as paragraphs or bullets', () => {
+  const html = render('**Situation:** Checkout broke.\n- **Result**: Fixed in a day.');
+  assert.match(html, /<div class="part"><b>Situation<\/b><span>Checkout broke\.<\/span><\/div>/);
+  assert.match(html, /<div class="part"><b>Result<\/b><span>Fixed in a day\.<\/span><\/div>/);
+});
+
+check('model text is escaped in every new shape', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  for (const md of [evil, `A long enough first sentence. ${evil}`, `**Situation:** ${evil}`, `\`\`\`mermaid\n${evil}`, `\`\`\`${evil}\nx`]) {
+    assert.doesNotMatch(render(md), /<img/i, md);
+  }
+});
+
 // The transcript panel used to throw ReferenceError on every line, because the
 // renderer pulled only `render` out of CloudyRender and then called escapeHtml.
 // This check fails if the two drift apart again.
@@ -106,7 +143,7 @@ check('overlay pulls every renderer helper it calls', () => {
     const called = new RegExp(`\\b${helper}\\s*\\(`).test(src);
     if (called) assert.ok(pulled.includes(helper), `overlay calls ${helper}() but does not destructure it`);
   }
-  assert.ok(pulled.includes('escapeHtml'), 'transcript rendering needs escapeHtml');
+  assert.ok(pulled.includes('escapeHtml'), 'the hotkey label is written as HTML and needs escapeHtml');
 });
 
 console.log(`\n${failures === 0 ? `all ${total} overlay render cases passed` : `${failures}/${total} FAILED`}`);

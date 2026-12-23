@@ -11,7 +11,7 @@
     "dev": "electron . --dev",
     "smoke": "electron . --smoke",
     "check:main": "node scripts/check-main.js",
-    "test": "node test/llm.test.js && node test/detection.test.js && node test/tray-icon.test.js && node test/pick.test.js && node test/session.test.js && node test/overlay-render.test.js && node test/cloudyvoice-lifecycle.test.js",
+    "test": "node test/llm.test.js && node test/detection.test.js && node test/tray-icon.test.js && node test/pick.test.js && node test/session.test.js && node test/overlay-render.test.js && node test/cloudyvoice-lifecycle.test.js && node test/score.test.js && node test/config.test.js && node test/echo-gate.test.js && node test/voice-pipeline.test.js && node test/answer-path.test.js",
     "make-icon": "node scripts/make-icon.js",
     "test:stt": "node test/cloudyvoice.test.js",
     "test:e2e": "node test/e2e.test.js",

@@ -166,8 +166,8 @@ class AnswerEngine {
             resolve(attempt(cfg.provider, hedge.model));
           };
           const timer = setTimeout(decide, hedge.delayMs ?? 700);
-          // A failed primary will not get any faster: do not sit out the delay.
-          primary.then((r) => r.error && decide());
+          // Finished or failed, the primary has nothing left to wait for.
+          primary.then(decide);
         })
       );
     }

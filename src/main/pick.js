@@ -165,7 +165,7 @@ function pickForAnswer({ turns = [], them = {}, me = {}, now = Date.now(), maxAg
   if (!Array.isArray(turns)) turns = [];
   const asked = pickQuestion({ ...them, turns: turns.filter((t) => t?.speaker !== 'me'), now, maxAgeMs });
   if (asked) return { ...asked, speaker: asked.source === 'turn' ? asked.speaker ?? null : 'them' };
-  const own = pickQuestion({ ...me, turns, now, maxAgeMs });
+  const own = pickQuestion({ ...me, turns: turns.filter((t) => t?.speaker === 'me'), now, maxAgeMs });
   return own && { ...own, speaker: own.source === 'turn' ? own.speaker ?? null : 'me' };
 }
 

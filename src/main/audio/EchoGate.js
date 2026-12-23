@@ -6,7 +6,8 @@
 // Chromium's echo canceller only knows what Chromium itself plays, not what
 // Zoom or Teams plays. The system-audio leg does have that signal, so compare
 // loudness curves: echo is the system curve again, a little later and quieter.
-// Once that path is confirmed, microphone frames no louder than the echo it
+// A match must also show in the waveform, because two people's loudness curves
+// line up by chance. Once that path is confirmed, microphone frames no louder than the echo it
 // predicts are turned down to room level before the VAD sees them. With
 // headphones the curves never match and the microphone is left untouched.
 
@@ -17,6 +18,9 @@ const MAX_LAG = 25; // 500 ms, enough for Bluetooth speakers
 const MIN_MATCH = 0.85; // correlation that counts as the same curve
 const MARGIN = 2.2; // louder than the predicted echo by this much: the user is talking
 const ACTIVE = 0.01;
+const MIN_WAVE_MATCH = 0.3; // unrelated speech stays near 0.2, simulated rooms give 0.5 and up
+const DECIMATE = 4; // waveforms are compared at 4 kHz
+const PER_FRAME = FRAME / DECIMATE;
 
 function rms(frame) {
   let sum = 0;
@@ -41,8 +45,48 @@ function match(mic, sys, lag) {
   return { r: (sms - (sm * ss) / WINDOW) / Math.sqrt(varM * varS), gain: sms / sss };
 }
 
+function decimate(frame) {
+  const out = new Float32Array(PER_FRAME);
+  for (let i = 0; i < PER_FRAME; i++) {
+    out[i] = frame[i * 4] + frame[i * 4 + 1] + frame[i * 4 + 2] + frame[i * 4 + 3];
+  }
+  return out;
+}
+
+const join = (frames) => {
+  const out = new Float32Array(frames.length * PER_FRAME);
+  frames.forEach((f, i) => out.set(f, i * PER_FRAME));
+  return out;
+};
+
+/** Best waveform correlation within two frames of `lag`. */
+function waveMatch(micFrames, sysFrames, lag) {
+  const n = 50; // 1 s
+  const spread = 2;
+  const from = sysFrames.length - n - lag - spread;
+  if (from < 0 || micFrames.length < n) return 0;
+  const mic = join(micFrames.slice(-n));
+  const sys = join(sysFrames.slice(from, from + n + 2 * spread));
+  let micPower = 0;
+  let sysPower = 0;
+  for (let i = 0; i < mic.length; i++) {
+    micPower += mic[i] * mic[i];
+    sysPower += sys[i] * sys[i];
+  }
+  let best = 0;
+  for (let shift = 0; shift + mic.length < sys.length; shift++) {
+    let dot = 0;
+    for (let i = 0; i < mic.length; i++) dot += mic[i] * sys[shift + i];
+    best = Math.max(best, Math.abs(dot) / (Math.sqrt(micPower * sysPower) || 1));
+    sysPower += sys[shift + mic.length] ** 2 - sys[shift] ** 2;
+  }
+  return best;
+}
+
 class EchoGate {
   constructor() {
+    this.sysWave = [];
+    this.micWave = [];
     this.sysCarry = new Int16Array(0);
     this.micCarry = new Int16Array(0);
     this.sys = [];
@@ -58,7 +102,11 @@ class EchoGate {
   reference(chunk) {
     this.sysCarry = this.eachFrame(this.sysCarry, chunk, (frame) => {
       this.sys.push(rms(frame));
-      if (this.sys.length > HISTORY) this.sys.shift();
+      this.sysWave.push(decimate(frame));
+      if (this.sys.length > HISTORY) {
+        this.sys.shift();
+        this.sysWave.shift();
+      }
     });
   }
 
@@ -83,7 +131,11 @@ class EchoGate {
   gate(frame) {
     const level = rms(frame);
     this.mic.push(level);
-    if (this.mic.length > WINDOW) this.mic.shift();
+    this.micWave.push(decimate(frame));
+    if (this.mic.length > WINDOW) {
+      this.mic.shift();
+      this.micWave.shift();
+    }
     this.room = Math.max(0.0005, level < this.room ? level : this.room * 1.002);
     if (++this.tick % 5 === 0) this.learn();
     if (!this.path) return frame;
@@ -121,10 +173,10 @@ class EchoGate {
       this.candidate = null;
       return;
     }
-    // Two people's speech can line up once by chance, but not at one steady delay.
     const steady = this.candidate && Math.abs(this.candidate.lag - best.lag) <= 1;
     this.candidate = { lag: best.lag, seen: steady ? this.candidate.seen + 1 : 1 };
-    if (this.candidate.seen >= 3) this.path = { lag: best.lag, gain: best.gain };
+    if (this.candidate.seen < 3) return;
+    if (this.path || waveMatch(this.micWave, this.sysWave, best.lag) >= MIN_WAVE_MATCH) this.path = { lag: best.lag, gain: best.gain };
   }
 }
 
@@ -143,14 +195,16 @@ function isEchoOf(mine, theirs) {
   const length = mine.end - mine.start;
   if (!said.length || !(length > 0)) return false;
   let shared = 0;
+  let during = 0; // without the echo's own delay: a quick repeat starts after they stop
   const pool = [];
   for (const t of theirs) {
     const ms = Math.min(mine.end, t.end + 500) - Math.max(mine.start, t.start);
     if (ms <= 0) continue;
     shared += ms;
+    during += Math.max(0, Math.min(mine.end, t.end) - Math.max(mine.start, t.start));
     pool.push(...tokens(t.text));
   }
-  if (shared < length * 0.7) return false;
+  if (shared < length * 0.7 || during < length * 0.35) return false;
   let hit = 0;
   for (const word of said) {
     const i = pool.indexOf(word);

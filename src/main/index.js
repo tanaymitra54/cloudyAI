@@ -464,7 +464,7 @@ async function ask(
 
   lastAnswered = { text: transcript, at: Date.now(), utteranceId, questionId };
   pendingAnswer = { questionId, userRow: row, startedAt: Date.now() };
-  overlaySend('tanay:answer-start');
+  overlaySend('tanay:answer-start', { question: transcript, speaker: source === 'voice' ? row.speaker || 'them' : null, source });
 
   return engine.ask({
     system: prompts.systemPrompt(cfg.profile, {
@@ -1665,6 +1665,47 @@ async function runDiagnosticModes() {
           stopListening();
           app.quit();
         }, 15000);
+      })();
+    }
+
+    // `electron . --duplex-test` plays CLOUDY_DUPLEX_CLIP through the speakers
+    // while the microphone leg listens, then prints who said what. Before the ".", add
+    //   --no-sandbox --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<wav>%noloop
+    // to feed the user's side from a file instead of the real microphone.
+    if (process.argv.includes('--duplex-test')) {
+      (async () => {
+        const started = Date.now();
+        windows.getCapture()?.webContents.on('console-message', (_e, _level, message) => console.log('[duplex-test]', message));
+        await startListening();
+        const heard = {};
+        for (const v of allVoices()) {
+          const stats = (heard[v.speaker] = { seconds: 0, peak: 0 });
+          const push = v.push;
+          v.push = (pcm) => {
+            stats.seconds += pcm.length / 16000;
+            for (const s of pcm) stats.peak = Math.max(stats.peak, Math.abs(s));
+            push.call(v, pcm);
+          };
+          v.on('final', (text, meta) =>
+            console.log(
+              '[duplex-test]',
+              JSON.stringify({ at: Date.now() - started, heard: v.speaker, lagMs: Date.now() - meta.speechEndAt, text })
+            )
+          );
+        }
+        const player = spawn('afplay', [process.env.CLOUDY_DUPLEX_CLIP || '']);
+        const finish = () => setTimeout(() => {
+          console.log(
+            '[duplex-test] history',
+            JSON.stringify(turns.map((t) => ({ speaker: t.speaker, text: t.text })), null, 1)
+          );
+          console.log('[duplex-test] audio', JSON.stringify(heard));
+          console.log('[duplex-test] echo path', JSON.stringify(echoGate.path), 'answers', JSON.stringify(currentPick()?.text));
+          stopListening();
+          app.quit();
+        }, 3000);
+        player.on('close', finish);
+        player.on('error', finish);
       })();
     }
 

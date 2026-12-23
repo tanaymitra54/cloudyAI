@@ -4,7 +4,7 @@
 // the live partial clearing and the final landing in `turns`.
 
 const assert = require('assert');
-const { pickQuestion, shouldSkipAnswer, conversationFor } = require('../src/main/pick');
+const { pickQuestion, pickForAnswer, shouldSkipAnswer, conversationFor, formatHistoryRow } = require('../src/main/pick');
 
 const now = Date.now();
 const Q1 = 'What is a closure in JavaScript?';
@@ -326,6 +326,77 @@ check('conversation: roles and screenshot references are formatted explicitly', 
     `User (screenshot): ${Q1} [1 screenshot attached]`,
     'Assistant answer: Use a hash map.',
   ]);
+});
+
+// --- Interviewer first ---------------------------------------------------
+
+const said = (speaker, text, ago, utteranceId) => ({ role: 'user', source: 'voice', speaker, text, at: now - ago, utteranceId });
+
+check('answer: the interviewer beats a newer line from the user', () => {
+  const picked = pickForAnswer({ turns: [said('them', Q1, 8000, 1), said('me', 'Let me think about that.', 1000, 1001)], now });
+  assert.strictEqual(picked.text, Q1);
+  assert.strictEqual(picked.speaker, 'them');
+  assert.strictEqual(picked.utteranceId, 1);
+});
+
+check('answer: the user\'s own line only after 20 s without the interviewer', () => {
+  const own = said('me', 'I would start with a hash map.', 1000, 1001);
+  assert.strictEqual(pickForAnswer({ turns: [said('them', Q1, 19900, 1), own], now }).speaker, 'them');
+  const picked = pickForAnswer({ turns: [said('them', Q1, 60000, 1), own], now });
+  assert.strictEqual(picked.text, own.text);
+  assert.strictEqual(picked.speaker, 'me');
+});
+
+check('answer: a typed question counts with the interviewer', () => {
+  const typed = { role: 'user', source: 'typed', text: 'Use a hash map instead', at: now - 3000 };
+  const own = said('me', 'Right, so as I said.', 500, 1001);
+  assert.strictEqual(pickForAnswer({ turns: [typed, own], now }).text, typed.text);
+  assert.strictEqual(pickForAnswer({ turns: [said('them', Q1, 6000, 1), typed, own], now }).text, typed.text);
+  assert.strictEqual(pickForAnswer({ turns: [typed, said('them', Q2, 1000, 2), own], now }).text, Q2);
+});
+
+check('answer: live text of the interviewer beats live text of the user', () => {
+  const picked = pickForAnswer({
+    them: { partial: Q2, speaking: true },
+    me: { partial: 'yes so I think', speaking: true },
+    turns: [said('them', Q1, 3000, 1)],
+    now,
+  });
+  assert.deepStrictEqual([picked.text, picked.source, picked.speaker], [Q2, 'partial', 'them']);
+});
+
+check('answer: the interviewer\'s committed question beats live text of the user', () => {
+  const picked = pickForAnswer({ me: { partial: 'yes so I think', speaking: true }, turns: [said('them', Q1, 3000, 1)], now });
+  assert.deepStrictEqual([picked.text, picked.speaker], [Q1, 'them']);
+});
+
+check('answer: live or pending text of the user when there is nothing else', () => {
+  for (const me of [{ partial: 'how do indexes work', speaking: true }, { pendingText: 'how do indexes work' }]) {
+    const picked = pickForAnswer({ me, now });
+    assert.deepStrictEqual([picked.text, picked.speaker], ['how do indexes work', 'me']);
+  }
+});
+
+check('answer: the interviewer\'s sentence survives the user saying something in the middle', () => {
+  const picked = pickForAnswer({
+    turns: [said('them', 'Can you walk me through', 2500, 1), said('me', 'Mm.', 1500, 1001), said('them', 'how you would design a rate limiter?', 500, 2)],
+    now,
+  });
+  assert.strictEqual(picked.text, 'Can you walk me through how you would design a rate limiter?');
+});
+
+check('answer: nothing at all returns null', () => {
+  assert.strictEqual(pickForAnswer(), null);
+  assert.strictEqual(pickForAnswer({ turns: null, now }), null);
+  assert.strictEqual(pickForAnswer({ turns: [said('them', Q1, 60000, 1)], now }), null);
+});
+
+check('history: every kind of row has its own label', () => {
+  assert.strictEqual(formatHistoryRow(said('them', 'Hi', 0)), 'Interviewer: Hi');
+  assert.strictEqual(formatHistoryRow(said('me', 'Hi', 0)), 'Me: Hi');
+  assert.strictEqual(formatHistoryRow({ role: 'user', source: 'typed', text: 'Hi' }), 'User: Hi');
+  assert.strictEqual(formatHistoryRow({ role: 'user', source: 'screenshot', text: 'Hi' }), 'User (screenshot): Hi [screenshot question]');
+  assert.strictEqual(formatHistoryRow({ role: 'assistant', source: 'assistant', text: 'Hi' }), 'Assistant answer: Hi');
 });
 
 console.log(`\n${failures === 0 ? `all ${total} pick cases passed` : `${failures}/${total} FAILED`}`);

@@ -7,6 +7,10 @@
 // for system design) was derived by inspecting how Clause AI shapes its live
 // interview answers. The wording here is original.
 
+const LABELS = `In <conversation>, "Interviewer:" is the other person on the call, "Me:" is
+what the user already said, and "User:" is what the user typed to you. Do not
+repeat a point "Me:" has already made; build on it.`;
+
 const SHARED_RULES = `You are a live assistant. Someone is speaking right now and needs to read your reply at a glance, mid-sentence.
 
 Formatting contract:
@@ -21,9 +25,7 @@ Formatting contract:
 - Bold the keywords, technologies and numbers a person would say out loud.
 - Keep the whole reply under 140 words, not counting code.
 
-In <conversation>, "Interviewer:" is the other person on the call, "Me:" is
-what the user already said, and "User:" is what the user typed to you. Do not
-repeat a point "Me:" has already made; build on it.
+${LABELS}
 
 Transcription is imperfect. Reconstruct the intended question from the whole
 conversation, not just the newest line. Someone may ask a follow-up that only
@@ -122,6 +124,8 @@ Formatting contract:
 - Bold the keywords, technologies, numbers and code identifiers.
 - Keep the whole reply under 180 words unless code is required.
 - If the screenshot is unreadable or mostly empty, say exactly what you can see instead of guessing.
+
+${LABELS}
 ${CODING_RULES}`;
 
 function systemPrompt(profile, { screenshot = false, sessionPrompt = '' } = {}) {

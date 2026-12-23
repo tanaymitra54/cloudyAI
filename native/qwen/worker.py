@@ -256,7 +256,6 @@ def main() -> int:
             with contextlib.redirect_stdout(sys.stderr):
                 result = session.transcribe(
                     audio,
-                    context=str(message.get("context") or ""),
                     language=normalize_language(message.get("language")),
                     context=str(message.get("context") or ""),
                 )
