@@ -63,8 +63,9 @@ talking.
 - Questions with pauses of about 0.7 s or more are still split into several
   lines on Bark and whisper.cpp. ⌘J joins them.
 - Bark at `noise20` went from 2.2% to 3.2% word errors: one word.
-- whisper.cpp commits short questions later than before, and printed two stray
-  fragments in noise.
+- whisper.cpp has text ready later than before (161 to 743 ms at the median) and
+  commits short questions later. Part of that is that the short and noisy lines
+  it used to lose are now counted. It also printed two stray fragments in noise.
 - Qwen's gain on Hinglish comes with a vocabulary list that includes some of
   the words in the test. Expect less on other words.
 
@@ -89,8 +90,9 @@ The typical answer starts sooner and is shorter. **The slowest answers did not
 start sooner**: that delay is the provider's queue.
 
 After a minute of silence the first token took about 1460 ms before and 1070 ms
-after, because the connection is kept open and reopened when someone speaks
-(measured separately, few calls).
+after, because the connection is reopened as soon as someone speaks (measured
+separately, few calls). Connections are now also held open for a minute, which was
+checked against a local server only.
 
 ## Live check
 
