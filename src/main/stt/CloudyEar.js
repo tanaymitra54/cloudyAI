@@ -152,7 +152,12 @@ class CloudyEar extends EventEmitter {
     else pending.resolve(String(message.text || ''));
   }
 
-  async transcribe(wavPath) {
+  /**
+   * Decode 16 kHz mono Int16 samples. `captionOf` names the speaker of a live
+   * caption: the helper serves finals first and keeps only the newest caption
+   * per speaker, answering an overtaken one with an empty text.
+   */
+  async transcribe(int16, { captionOf = null } = {}) {
     await this.start();
     if (!this.child) throw new Error('Speech helper is not running');
 
@@ -164,7 +169,8 @@ class CloudyEar extends EventEmitter {
       }, this.transcribeTimeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });
-      this.child.stdin.write(`${JSON.stringify({ id, path: wavPath })}\n`);
+      const pcm = Buffer.from(int16.buffer, int16.byteOffset, int16.byteLength).toString('base64');
+      this.child.stdin.write(`${JSON.stringify({ id, pcm, ...(captionOf ? { caption: captionOf } : {}) })}\n`);
     });
   }
 

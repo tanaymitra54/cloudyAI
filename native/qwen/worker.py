@@ -4,7 +4,8 @@
 Protocol (JSON lines on stdin/stdout, library chatter on stderr):
 
 Final / one-shot transcription:
-    in : {"id": 1, "path": "/tmp/u.wav", "language": "auto"}
+    in : {"id": 1, "pcm": "<base64 int16 LE, 16 kHz mono>", "language": "auto"}
+    in : {"id": 2, "path": "/tmp/u.wav", "language": "auto"}
     out: {"id": 1, "text": "..."}
 
 Live streaming (partials while the person is still talking):
@@ -14,6 +15,10 @@ Live streaming (partials while the person is still talking):
     out: {"event": "partial", "id": "them-3", "text": "..."}
     in : {"type": "stream_end", "id": "them-3"}
     out: {"event": "stream_final", "id": "them-3", "text": "..."}
+    in : {"type": "stream_cancel", "id": "them-3"}      (drop it, no last decode)
+
+Stdin is read on its own thread. A waiting final is served before any live
+audio, because it is the text the user is about to act on.
 
 Finals for the chat transcript still use the whole-utterance transcribe path,
 which is more accurate than a streaming window. Streams only feed live text.
@@ -26,8 +31,10 @@ import base64
 import contextlib
 import json
 import sys
+import threading
 import time
 import traceback
+from collections import deque
 
 import numpy as np
 
@@ -38,6 +45,54 @@ SAMPLE_RATE = 16000
 def emit(message: dict) -> None:
     PROTOCOL_OUT.write(json.dumps(message, ensure_ascii=False) + "\n")
     PROTOCOL_OUT.flush()
+
+
+class Inbox:
+    """Messages waiting for the model: finals first, then stream messages in order."""
+
+    def __init__(self) -> None:
+        self._ready = threading.Condition()
+        self._finals: deque[dict] = deque()
+        self._stream: deque[dict] = deque()
+        self._closed = False
+
+    def put(self, message: dict) -> None:
+        with self._ready:
+            if message.get("type") == "stream_cancel":
+                # Live audio still queued for this stream is worthless now.
+                stream_id = message.get("id")
+                self._stream = deque(m for m in self._stream if m.get("id") != stream_id)
+            (self._stream if message.get("type") else self._finals).append(message)
+            self._ready.notify()
+
+    def close(self) -> None:
+        with self._ready:
+            self._closed = True
+            self._ready.notify()
+
+    def get(self) -> dict | None:
+        with self._ready:
+            while not self._finals and not self._stream:
+                if self._closed:
+                    return None
+                self._ready.wait()
+            return (self._finals or self._stream).popleft()
+
+
+def read_stdin(inbox: Inbox) -> None:
+    for line in sys.stdin:
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(message, dict):
+            inbox.put(message)
+    inbox.close()
+
+
+def decode_pcm(value: object) -> np.ndarray:
+    raw = base64.b64decode(value or "")
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
 
 
 def normalize_language(value: object) -> str | None:
@@ -127,8 +182,7 @@ def main() -> int:
         if stream is None:
             return
         try:
-            raw = base64.b64decode(message.get("pcm") or "")
-            pcm = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+            pcm = decode_pcm(message.get("pcm"))
             if pcm.size:
                 stream["samples"] += int(pcm.size)
                 with contextlib.redirect_stdout(sys.stderr):
@@ -167,15 +221,10 @@ def main() -> int:
             traceback.print_exc(file=sys.stderr)
             emit({"event": "stream_final", "id": stream_id, "text": stream["text"], "error": str(exc)})
 
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            message = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    inbox = Inbox()
+    threading.Thread(target=read_stdin, args=(inbox,), daemon=True).start()
 
+    while (message := inbox.get()) is not None:
         kind = message.get("type")
         if kind == "stream_start":
             try:
@@ -191,17 +240,23 @@ def main() -> int:
             end_stream(message)
             continue
 
+        if kind == "stream_cancel":
+            streams.pop(str(message.get("id") or ""), None)
+            continue
+
         request_id = message.get("id")
         path = message.get("path")
-        if not isinstance(path, str) or not path:
-            emit({"id": request_id, "error": "missing path"})
+        if not message.get("pcm") and not (isinstance(path, str) and path):
+            emit({"id": request_id, "error": "missing pcm or path"})
             continue
 
         started = time.time()
         try:
+            audio = decode_pcm(message["pcm"]) if message.get("pcm") else path
             with contextlib.redirect_stdout(sys.stderr):
                 result = session.transcribe(
-                    path,
+                    audio,
+                    context=str(message.get("context") or ""),
                     language=normalize_language(message.get("language")),
                     context=str(message.get("context") or ""),
                 )

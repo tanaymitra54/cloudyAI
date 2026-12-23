@@ -77,10 +77,13 @@ const DEFAULTS = {
     // 'auto' lets Qwen detect per utterance (also handles mixed Hinglish);
     // 'hi' forces Hindi, 'en' forces English.
     qwenLanguage: 'auto',
-    // Qwen streams live text itself; cap an utterance at 8 s so the accurate
-    // whole-utterance final cannot trail far behind the live caption.
+    // Words Qwen should expect. Without them it writes English technical terms
+    // inside Hindi speech as similar-sounding Hindi words.
+    qwenContext:
+      'JavaScript, TypeScript, Python, SQL, API, REST, GraphQL, Kubernetes, Docker, microservices, latency, throughput, caching, Redis, Postgres, database, index, server, crash, recursion, load balancer, CI/CD, AWS',
+    // Finals are decoded ahead of live audio, so a long question can stay whole.
     qwenSilenceMs: 300,
-    qwenMaxSegmentMs: 8000,
+    qwenMaxSegmentMs: 20000,
     audioBin: '', // empty = bundled cloudy-audio, or native/CloudyAudio/.build/release in dev
     bin: 'whisper-cli',
     modelPath: '', // empty = <userData>/models/ggml-base.en.bin
@@ -88,15 +91,21 @@ const DEFAULTS = {
     threads: 4,
     beamSize: 5, // beam search on finals only
     preRollMs: 200, // audio kept before speech onset so the first word is not clipped
-    // 300 ms ends an utterance promptly without chopping sentences at natural
-    // breaths. (It was 500 ms, which made every question feel a beat late.)
-    silenceMs: 300,
-    minSpeechMs: 250, // "Why?" is ~300 ms; 400 ms used to drop it entirely
-    maxSegmentMs: 15000, // long interviewer questions must not be chopped
+    // Pause that ends an utterance. Bark and Qwen decode at the first pause
+    // (earlyDecodeMs), so ⌘J has the text long before the utterance is closed,
+    // and the pause then depends on how finished that text sounds:
+    silenceMs: 300, // a complete sentence (whisper.cpp: every utterance)
+    unsureSilenceMs: 500, // no closing punctuation
+    openSilenceMs: 1000, // stops on a word like "when" or "the"
+    earlyDecodeMs: 200,
+    minSpeechMs: 250, // loud time, without pre-roll or pauses; "Why?" is ~300 ms
+    // Long interviewer questions must not be chopped. Beyond this the cut is
+    // made at the quietest recent moment.
+    maxSegmentMs: 28000,
     partialEveryMs: 350, // live-caption cadence while speaking
-    // Live caption window: long enough to include the whole question (a 4.5 s
-    // tail lost the start of long questions) while staying cheap to decode.
-    partialTailMs: 9000,
+    // Live caption window. The models pad every decode to a fixed window (15 s
+    // for Bark), so a shorter tail saves nothing and loses the question's start.
+    partialTailMs: 14500,
     // Biases decoding toward the vocabulary of technical interviews.
     initialPrompt:
       'Job interview conversation. Technical vocabulary: JavaScript, TypeScript, Python, SQL, API, REST, GraphQL, Kubernetes, Docker, microservices, latency, throughput, caching, Redis, Postgres, index, hash map, recursion, dynamic programming, time complexity, Big O, system design, load balancer, CI/CD, AWS.',
@@ -235,11 +244,16 @@ function load() {
   // Move speech settings saved with the old, slower defaults to the current
   // live-caption tuning. Without this, an existing config keeps 500 ms
   // endpointing and a 900 ms caption cadence forever.
+  // save() writes every default to disk, so each retuned default needs a line
+  // here. Only the exact old default moves; a hand-picked value stays.
   const savedVoice = onDisk.cloudyvoice;
   if (savedVoice) {
     if (savedVoice.silenceMs === 500) savedVoice.silenceMs = DEFAULTS.cloudyvoice.silenceMs;
+    if (savedVoice.minSpeechMs === 400) savedVoice.minSpeechMs = DEFAULTS.cloudyvoice.minSpeechMs;
+    if (savedVoice.maxSegmentMs === 15000) savedVoice.maxSegmentMs = DEFAULTS.cloudyvoice.maxSegmentMs;
+    if (savedVoice.qwenMaxSegmentMs === 8000) savedVoice.qwenMaxSegmentMs = DEFAULTS.cloudyvoice.qwenMaxSegmentMs;
     if (savedVoice.partialEveryMs === 900) savedVoice.partialEveryMs = DEFAULTS.cloudyvoice.partialEveryMs;
-    if (savedVoice.partialTailMs === 4500) savedVoice.partialTailMs = DEFAULTS.cloudyvoice.partialTailMs;
+    if ([4500, 9000].includes(savedVoice.partialTailMs)) savedVoice.partialTailMs = DEFAULTS.cloudyvoice.partialTailMs;
   }
 
   rawDisk = onDisk;

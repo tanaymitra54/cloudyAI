@@ -2,9 +2,9 @@
 
 // 16 kHz mono Int16 PCM capture.
 //
-// A microphone stream is resampled in an AudioWorklet (off the main thread) and
-// posted to the preload bridge in 100 ms chunks. 100 ms keeps CloudyVoice's VAD
-// responsive without flooding IPC.
+// The AudioContext runs at 16 kHz, so Chromium converts the microphone with its
+// own band-limited resampler. An AudioWorklet (off the main thread) then posts
+// 20 ms chunks, the frame size CloudyVoice's VAD works in.
 
 const TARGET_RATE = 16000;
 
@@ -52,7 +52,7 @@ async function start() {
     const track = stream.getAudioTracks()[0];
     console.log('[capture] stream acquired:', track ? track.label : '(no track)', track ? track.readyState : '');
 
-    ctx = new AudioContext({ sampleRate: 48000 });
+    ctx = new AudioContext({ sampleRate: TARGET_RATE });
     if (ctx.state === 'suspended') await ctx.resume();
 
     await ctx.audioWorklet.addModule('pcm-worklet.js');

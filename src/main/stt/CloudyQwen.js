@@ -14,7 +14,7 @@ const MAX_PENDING_BYTES = 15 * 16000 * 2;
  * CloudyQwen — long-lived child process running Qwen3-ASR 0.6B (8-bit MLX)
  * through the mlx-qwen3-asr Python runtime.
  *
- * Finals: one whole-utterance WAV request (most accurate).
+ * Finals: one whole-utterance request (most accurate), served before live audio.
  * Live text: per-source streaming sessions fed 16 kHz Int16 PCM; the worker
  * re-decodes a sliding window and emits partials. Audio is coalesced so a
  * slow decode never leaves a backlog of stale chunks.
@@ -328,6 +328,16 @@ class CloudyQwen extends EventEmitter {
     return stream.endPromise;
   }
 
+  /** Drop a live stream without its last decode; the final covers that audio. */
+  cancelStream(id) {
+    const stream = this.streams.get(String(id));
+    if (!stream) return;
+    if (stream.endTimer) clearTimeout(stream.endTimer);
+    this.streams.delete(stream.id);
+    stream.endResolve?.(stream.text || '');
+    if (stream.started) this.write({ type: 'stream_cancel', id: stream.id });
+  }
+
   /** Wait briefly for already-sent audio to be reflected in the live text. */
   syncStream(id, timeoutMs = 250) {
     const stream = this.streams.get(String(id));
@@ -349,7 +359,7 @@ class CloudyQwen extends EventEmitter {
   }
 
   // ---------------------------------------------------------- offline finals
-  async transcribe(wavPath, language = 'auto') {
+  async transcribe(int16, language = 'auto', context = '') {
     await this.start();
     if (!this.child) throw new Error('Qwen speech helper is not running');
 
@@ -361,7 +371,8 @@ class CloudyQwen extends EventEmitter {
       }, this.transcribeTimeoutMs);
 
       this.pending.set(id, { resolve, reject, timer });
-      this.write({ id, path: wavPath, language });
+      const pcm = Buffer.from(int16.buffer, int16.byteOffset, int16.byteLength).toString('base64');
+      this.write({ id, pcm, language, context });
     });
   }
 

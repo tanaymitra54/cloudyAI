@@ -12,6 +12,18 @@ const { CloudyQwen } = require('./CloudyQwen');
 const SAMPLE_RATE = 16000; // the renderer resamples to this before sending
 const MS_PER_SAMPLE = 1000 / SAMPLE_RATE;
 
+// Sources deliver different chunk sizes (20 ms from the system helper, whatever
+// the renderer sends for the microphone). The VAD always sees 20 ms frames, so
+// both sides of the call are segmented by the same rules.
+const FRAME_SAMPLES = 320;
+const FRAME_MS = 20;
+const FLOOR_WINDOW_FRAMES = 150; // 3 s
+const TAIL_MS = 150; // pause kept after the last word so the decoder can finish it
+
+// Words nobody ends a question on: the speaker paused, they are not done.
+const DANGLING =
+  /\b(a|an|the|and|or|but|so|because|if|when|while|where|which|that|who|whose|than|then|as|at|by|for|from|in|into|of|on|to|with|about|between|versus|is|are|was|were|would|could|should|can|will|your|our|my|their|its|like|say|um|uh)[\s.,…-]*$/i;
+
 // Whisper hallucinates on silence and on clipped audio. These are the usual
 // artifacts; treat them as "nothing was said".
 const NOISE = /^(\[?\(?(blank_?audio|silence|music|inaudible|no speech)\)?\]?|thank you\.?|thanks for watching!?\.?|you\.?)$/i;
@@ -37,13 +49,24 @@ function cleanup(text) {
   return t;
 }
 
+/** How finished the utterance sounds: 'open' mid-phrase, 'done' at a sentence end. */
+function completeness(text) {
+  if (DANGLING.test(text) || /[,;:…-]\s*$/.test(text)) return 'open';
+  return /[.?!।]\s*$/.test(text) ? 'done' : 'unsure';
+}
+
 /**
  * CloudyVoice — on-device streaming transcription.
  *
  * Audio arrives as 16 kHz Int16 chunks. An adaptive energy VAD segments speech
- * into utterances; each utterance is transcribed with whisper.cpp on Metal.
- * While someone is still talking, the tail of the utterance is transcribed
- * periodically so the overlay can show a live caption.
+ * into utterances. While someone is still talking, the tail of the utterance is
+ * transcribed periodically so the overlay can show a live caption.
+ *
+ * An utterance ends in two stages when a helper keeps the model loaded (Bark,
+ * Qwen). A short pause triggers the accurate decode, and its text is readable at
+ * once. If speech resumes, that decode is discarded and the question stays
+ * whole; if not, the same text is committed, sooner when it reads as a finished
+ * sentence. whisper.cpp starts a process per decode, so it only gets one stage.
  *
  * Events: 'partial' (text), 'final' (text, meta), 'status', 'error'
  *
@@ -66,10 +89,16 @@ class CloudyVoice extends EventEmitter {
     this.silenceMs = 0;
     this.speaking = false;
     this.floor = 0.004;
+    this.levels = []; // smoothed frame levels, newest last; their minimum is the noise floor
+    this.level = 0;
+    this.hot = 0; // consecutive loud frames while not speaking
+    this.carry = new Int16Array(0);
     this.lastPartialAt = 0;
     this.running = false;
     this.busy = false;
-    this.queuedFinal = null;
+    this.finalQueue = []; // whisper.cpp only: utterances waiting for the running process
+    this.openFinals = 0;
+    this.early = null; // decode started at the first pause: { text, promise }
     this.tmpDir = path.join(os.tmpdir(), 'cloudyvoice');
     this.lastFinal = { text: '', at: 0 };
     this.partialText = '';
@@ -86,6 +115,8 @@ class CloudyVoice extends EventEmitter {
     // Bumped whenever an utterance closes or the session resets; a caption that
     // resolves afterwards is stale and must be dropped.
     this._epoch = 0;
+    // Bumped on reset only: a final from before a clear must not reappear.
+    this._session = 0;
     // Pre-roll: keep the last few chunks of "silence" so the first syllable of a
     // question is not clipped when the VAD fires late.
     this.pre = [];
@@ -140,6 +171,13 @@ class CloudyVoice extends EventEmitter {
       this.pendingAt || 0,
       this.lastFinal?.at || 0
     );
+  }
+
+  /** The line not committed yet, with when it was spoken; null when there is none. */
+  inFlight() {
+    if (this.speaking) return { text: this.partialText, start: this.segStartAt, end: Date.now() };
+    if (this.pendingText) return { text: this.pendingText, start: this.lastStartAt, end: this.pendingAt };
+    return null;
   }
 
   /** Captions can run the smaller model; finals get the accurate one. */
@@ -198,9 +236,8 @@ class CloudyVoice extends EventEmitter {
 
   reset() {
     this._epoch += 1;
-    if (this.qwen && this.qwenStreamId) {
-      this.qwen.endStream(this.qwenStreamId).catch(() => {});
-    }
+    this._session += 1;
+    if (this.qwenStreamId) this.qwen?.cancelStream(this.qwenStreamId);
     this.qwenStreamId = null;
     this.seg = [];
     this.segMs = 0;
@@ -209,7 +246,11 @@ class CloudyVoice extends EventEmitter {
     this.partialText = '';
     this.pendingText = '';
     this.pendingAt = 0;
-    this.queuedFinal = null;
+    this.finalQueue = [];
+    this.openFinals = 0;
+    this.early = null;
+    this.hot = 0;
+    this.carry = new Int16Array(0);
     this.lastPartialAt = 0;
     this.partialAt = 0;
     this.segStartAt = 0;
@@ -241,74 +282,172 @@ class CloudyVoice extends EventEmitter {
     });
   }
 
-  /** Feed one chunk of 16 kHz mono Int16 PCM. */
+  /** Feed 16 kHz mono Int16 PCM, in chunks of any size. */
   push(chunk) {
     if (!this.running) return;
-    const ms = chunk.length * MS_PER_SAMPLE;
-    const level = rms(chunk);
+    const data = this.carry.length ? concatInt16([this.carry, chunk]) : chunk;
+    let at = 0;
+    for (; at + FRAME_SAMPLES <= data.length; at += FRAME_SAMPLES) {
+      this.pushFrame(data.slice(at, at + FRAME_SAMPLES));
+    }
+    this.carry = data.slice(at);
+  }
+
+  /**
+   * Track the room noise as the quietest smoothed level of the last 3 s. It
+   * keeps adapting during speech, because words have gaps. A floor that froze
+   * while "speaking" never recovered once steady noise crossed the threshold.
+   */
+  trackFloor(level) {
+    this.level += (level - this.level) * 0.3;
+    this.levels.push(this.level);
+    if (this.levels.length > FLOOR_WINDOW_FRAMES) this.levels.shift();
+    // The first frames are still ramping up from zero.
+    if (this.levels.length < 15) return;
+    let min = Infinity;
+    for (let i = this.levels.length > 140 ? 0 : 10; i < this.levels.length; i++) {
+      if (this.levels[i] < min) min = this.levels[i];
+    }
+    this.floor = Math.min(0.05, Math.max(0.001, min));
+  }
+
+  pushFrame(frame) {
+    const level = rms(frame);
+    this.trackFloor(level);
+    const threshold = Math.max(0.01, this.floor * 2.2);
 
     if (!this.speaking) {
-      // Track the room noise floor only while nobody is talking.
-      this.floor = Math.min(0.05, Math.max(0.001, this.floor * 0.98 + level * 0.02));
+      this.pre.push(frame);
+      this.hot = level > threshold ? this.hot + 1 : 0;
+      if (this.hot >= 2) this.beginUtterance();
+      else if (this.pre.length > Math.ceil((this.cfg.preRollMs ?? 200) / FRAME_MS) + 2) this.pre.shift();
+      return;
     }
-    const threshold = Math.max(0.01, this.floor * 2.2);
-    const voiced = level > threshold;
 
-    if (voiced) {
-      if (!this.speaking) {
-        // Start the utterance with the buffered pre-roll.
-        const preRollChunks = Math.round((this.cfg.preRollMs ?? 200) / ms);
-        const pre = this.pre.slice(-preRollChunks);
-        this.seg = pre.slice();
-        this.preMsAdded = pre.length * ms;
-        this.segMs = this.preMsAdded;
-        this.speaking = true;
-        this.segStartAt = Date.now() - this.preMsAdded;
-        // A new utterance makes the previous pending text stale.
-        this.pendingText = '';
-        this.pendingAt = 0;
-        this.beginQwenStream();
-        for (const preChunk of pre) this.qwen?.pushStream(this.qwenStreamId, preChunk);
-      }
+    this.seg.push(frame);
+    this.qwen?.pushStream(this.qwenStreamId, frame);
+    // Softer to continue than to start: word endings are quiet.
+    if (level > threshold * 0.7) {
       this.silenceMs = 0;
-      this.seg.push(chunk);
-      this.segMs += ms;
-      this.qwen?.pushStream(this.qwenStreamId, chunk);
-    } else if (this.speaking) {
-      this.silenceMs += ms;
-      this.seg.push(chunk); // keep the trailing pause; it helps whisper finish words
-      this.qwen?.pushStream(this.qwenStreamId, chunk);
+      this.segMs += FRAME_MS;
+      this.early = null; // they were not finished after all
     } else {
-      this.pre.push(chunk);
-      const keep = Math.round(((this.cfg.preRollMs ?? 200) / ms) || 1) + 2;
-      if (this.pre.length > keep) this.pre.shift();
+      this.silenceMs += FRAME_MS;
     }
+    this.advance();
+  }
 
-    if (this.speaking) {
-      const now = Date.now();
-      const silenceTarget = this.qwen
-        ? (this.cfg.qwenSilenceMs ?? 300)
-        : (this.cfg.silenceMs ?? 300);
-      const maxSegment = this.qwen
-        ? (this.cfg.qwenMaxSegmentMs ?? 8000)
-        : (this.cfg.maxSegmentMs ?? 15000);
-      if (this.silenceMs >= silenceTarget) {
-        this.finalize();
-      } else if (this.segMs >= maxSegment) {
-        this.finalize();
-      } else if (
-        !this.qwen &&
-        !this.busy &&
-        !this.queuedFinal &&
-        // Do not start a caption once the utterance is clearly ending: it would
-        // sit in front of the final and delay it by its whole decode time.
-        this.silenceMs < 100 &&
-        now - this.lastPartialAt >= this.cfg.partialEveryMs
-      ) {
-        this.lastPartialAt = now;
-        this.emitPartial();
-      }
+  /** Open an utterance with the buffered pre-roll, which ends in the loud frames. */
+  beginUtterance() {
+    this.seg = this.pre;
+    this.pre = [];
+    this.preMsAdded = (this.seg.length - this.hot) * FRAME_MS;
+    this.segMs = this.seg.length * FRAME_MS;
+    this.hot = 0;
+    this.openSegment();
+  }
+
+  openSegment() {
+    this.speaking = true;
+    this.silenceMs = 0;
+    this.early = null;
+    this.segStartAt = Date.now() - this.seg.length * FRAME_MS;
+    // A new utterance makes the previous pending text stale.
+    this.pendingText = '';
+    this.pendingAt = 0;
+    this.emit('speech');
+    this.beginQwenStream();
+    for (const frame of this.seg) this.qwen?.pushStream(this.qwenStreamId, frame);
+  }
+
+  /** Decide, once per frame, whether to caption, decode early or close. */
+  advance() {
+    const staged = Boolean(this.ear || this.qwen);
+    if (staged && !this.early && this.silenceMs >= (this.cfg.earlyDecodeMs ?? 200) && this.isSpeech()) {
+      this.decodeEarly();
     }
+    if (this.silenceMs >= this.silenceTarget()) {
+      this.finalize();
+      return;
+    }
+    const maxSegment = this.qwen ? (this.cfg.qwenMaxSegmentMs ?? 20000) : (this.cfg.maxSegmentMs ?? 28000);
+    if (this.seg.length * FRAME_MS >= maxSegment) {
+      this.splitLongUtterance();
+      return;
+    }
+    const now = Date.now();
+    if (
+      !this.qwen &&
+      !this.busy &&
+      !this.finalQueue.length &&
+      // Do not start a caption once the utterance is clearly ending: the
+      // accurate decode is about to run on the same audio.
+      this.silenceMs < 100 &&
+      now - this.lastPartialAt >= this.cfg.partialEveryMs
+    ) {
+      this.lastPartialAt = now;
+      this.emitPartial();
+    }
+  }
+
+  /** Loud for long enough to be a word; shorter is a door or a key press. */
+  isSpeech() {
+    return this.segMs - this.preMsAdded >= (this.cfg.minSpeechMs ?? 120);
+  }
+
+  /** Pause length that closes the utterance, given what was said so far. */
+  silenceTarget() {
+    const base = this.qwen ? (this.cfg.qwenSilenceMs ?? 300) : (this.cfg.silenceMs ?? 300);
+    if (!this.early) return base;
+    const open = Math.max(base, this.cfg.openSilenceMs ?? 1000);
+    if (this.early.text === null) return open; // still decoding
+    const kind = completeness(this.early.text);
+    if (kind === 'open') return open;
+    return kind === 'done' || !this.early.text ? base : Math.max(base, this.cfg.unsureSilenceMs ?? 500);
+  }
+
+  /** The utterance so far, with all but a short tail of the current pause removed. */
+  utteranceAudio() {
+    const drop = Math.max(0, Math.floor((this.silenceMs - TAIL_MS) / FRAME_MS));
+    return concatInt16(this.seg.slice(0, Math.max(1, this.seg.length - drop)));
+  }
+
+  decodeEarly() {
+    const early = { text: null, promise: null };
+    this.early = early;
+    early.promise = this.transcribe(this.utteranceAudio(), 'final').then((text) => {
+      early.text = text;
+      // Superseded by more speech, or already committed.
+      if (this.early !== early || !text || !this.running) return text;
+      if (text !== this.partialText) {
+        this.partialText = text;
+        this.partialAt = Date.now();
+        this.emit('partial', text, { speaker: this.speaker });
+      }
+      return text;
+    });
+  }
+
+  /** Cut over-long speech at its quietest recent moment, not in mid-word. */
+  splitLongUtterance() {
+    const levels = this.seg.map(rms);
+    const from = Math.max(1, this.seg.length - 3000 / FRAME_MS);
+    let cut = this.seg.length;
+    let quietest = Infinity;
+    for (let i = from; i + 5 <= this.seg.length; i++) {
+      const level = levels[i] + levels[i + 1] + levels[i + 2] + levels[i + 3] + levels[i + 4];
+      if (level < quietest) [quietest, cut] = [level, i + 2];
+    }
+    const rest = this.seg.splice(cut);
+    this.silenceMs = 0;
+    this.early = null;
+    this.finalize();
+    this.seg = rest;
+    this.segMs = rest.length * FRAME_MS;
+    const pendingText = this.pendingText;
+    this.openSegment();
+    this.pendingText = pendingText; // same speaker, same breath: still the newest text
+    this.pendingAt = Date.now();
   }
 
   emitPartial() {
@@ -342,12 +481,17 @@ class CloudyVoice extends EventEmitter {
     }
 
     const started = Date.now();
+    // The accurate decode of everything said so far is done or on its way.
+    if (this.early) {
+      await Promise.race([this.early.promise, delay(timeoutMs)]);
+      return this.partialText || this.pendingText || '';
+    }
     const wasBusy = this.busy;
     while (this.busy && Date.now() - started < timeoutMs) await delay(20);
     // A partial already running will update partialText when it lands; do not
     // spend a second decode on top of it.
     if (wasBusy) return this.partialText || '';
-    if (!this.speaking || this.busy || this.queuedFinal) return this.partialText || '';
+    if (!this.speaking || this.busy || this.finalQueue.length) return this.partialText || '';
     this.lastPartialAt = Date.now();
     const pending = this.emitPartial();
     await Promise.race([pending, delay(Math.max(40, timeoutMs - (Date.now() - started)))]);
@@ -356,32 +500,26 @@ class CloudyVoice extends EventEmitter {
 
   finalize() {
     const wasSpeaking = this.speaking;
-    const speechMs = this.segMs - this.silenceMs - this.preMsAdded;
-    const speechEndAt = Date.now() - Math.max(0, this.silenceMs);
-    const speechStartAt = this.segStartAt || speechEndAt - speechMs;
+    const isSpeech = this.isSpeech();
+    const speechEndAt = Date.now() - this.silenceMs;
+    const speechStartAt = this.segStartAt || speechEndAt - this.segMs;
     const utteranceId = this.utteranceId + 1;
+    const early = this.early;
 
     // Keep the caption text available through the decode window. ⌘J is pressed
     // exactly here, and an empty picker used to send it back to the last turn.
     this.pendingText = this.partialText;
     this.pendingAt = Date.now();
+    this.lastStartAt = speechStartAt;
     this.utteranceId = utteranceId;
 
-    // Trim most of the trailing pause. Bark needs a short tail to finish
-    // the last word; decoding 500 ms of silence only costs time.
-    let trimMs = Math.max(0, this.silenceMs - 150);
-    while (trimMs > 0 && this.seg.length > 1) {
-      const last = this.seg[this.seg.length - 1];
-      const lastMs = last.length * MS_PER_SAMPLE;
-      if (lastMs > trimMs + 60) break; // this chunk still contains speech
-      this.seg.pop();
-      trimMs -= lastMs;
-    }
-
-    const audio = concatInt16(this.seg);
+    const audio = this.utteranceAudio();
     const qwenStreamId = this.qwenStreamId;
     this.qwenStreamId = null;
     this._epoch += 1;
+    // The pause that closed this utterance is the pre-roll of the next one.
+    const keep = Math.min(this.silenceMs, this.cfg.preRollMs ?? 200) / FRAME_MS;
+    this.pre = keep >= 1 ? this.seg.slice(-Math.floor(keep)) : [];
     this.seg = [];
     this.segMs = 0;
     this.silenceMs = 0;
@@ -389,13 +527,12 @@ class CloudyVoice extends EventEmitter {
     this.partialText = '';
     this.preMsAdded = 0;
     this.segStartAt = 0;
+    this.early = null;
 
     if (!wasSpeaking) return;
+    if (qwenStreamId) this.qwen?.cancelStream(qwenStreamId);
 
-    // A very short blip is usually a door or a chair, but do not drop a real
-    // one-word question: the old 400 ms floor swallowed "Why?" completely.
-    if (speechMs < 250) {
-      if (this.qwen && qwenStreamId) this.qwen.endStream(qwenStreamId).catch(() => {});
+    if (!isSpeech) {
       this.emit('dropped', {
         reason: 'too-short',
         text: this.pendingText,
@@ -405,33 +542,32 @@ class CloudyVoice extends EventEmitter {
       return;
     }
 
-    this.finalizing = true;
-    this.enqueueFinal(audio, { utteranceId, speechStartAt, speechEndAt, qwenStreamId });
+    this.enqueueFinal(audio, { utteranceId, speechStartAt, speechEndAt }, early?.promise);
   }
 
-  enqueueFinal(audio, meta = {}) {
-    // One final at a time; if a job is running, merge instead of dropping audio.
-    if (this.busy) {
-      this.queuedFinal = this.queuedFinal
-        ? { audio: concatInt16([this.queuedFinal.audio, audio]), meta }
-        : { audio, meta };
+  /**
+   * Helpers queue finals themselves, ahead of captions. whisper.cpp runs one
+   * process at a time, so its finals wait here, each as its own utterance.
+   */
+  enqueueFinal(audio, meta = {}, decoded = null) {
+    this.finalizing = true;
+    if (this.busy && !this.ear && !this.qwen) {
+      this.finalQueue.push({ audio, meta });
       return;
     }
-    this.runFinal(audio, meta);
+    this.runFinal(audio, meta, decoded);
   }
 
-  runFinal(audio, meta = {}) {
+  runFinal(audio, meta = {}, decoded = null) {
     const startedAt = Date.now();
-    // Qwen's live stream still has the tail being finalized. Close it first so
-    // the whole-utterance request is decoded immediately after it, not behind
-    // queued streaming audio. Hold the busy lock while the stream drains.
-    const closeStream = this.qwen && meta.qwenStreamId;
-    if (closeStream) this.busy = true;
-    const ready = closeStream
-      ? this.qwen.endStream(meta.qwenStreamId).catch(() => '')
-      : Promise.resolve();
-
-    ready.then(() => this.transcribe(audio, 'final')).then((text) => {
+    const session = this._session;
+    this.openFinals += 1;
+    this.finalizing = true;
+    (decoded || this.transcribe(audio, 'final')).then((text) => {
+      if (session !== this._session) {
+        this.drain();
+        return;
+      }
       const now = Date.now();
       const decodeMs = now - startedAt;
       // Only a genuine duplicate decode is dropped. The old code compared
@@ -440,28 +576,49 @@ class CloudyVoice extends EventEmitter {
       const duplicate = text && this.lastFinal.text === text && now - this.lastFinal.at < 1500;
       if (this.running && text && !duplicate) {
         this.lastFinal = { text, at: now };
-        this.pendingText = '';
-        this.pendingAt = 0;
+        // A newer utterance may already be pending; its text stays readable.
+        if (meta.utteranceId === undefined || meta.utteranceId === this.utteranceId) {
+          this.pendingText = '';
+          this.pendingAt = 0;
+        }
         this.emit('final', text, { ...meta, speaker: this.speaker, decodeMs });
       }
-      this.finalizing = false;
+      this.openFinals -= 1;
+      this.finalizing = this.openFinals > 0 || this.finalQueue.length > 0;
       this.drain();
     });
   }
 
   /** A queued final must start even when the job that was holding the lock was a partial. */
   drain() {
-    if (this.busy || !this.queuedFinal) return;
-    const next = this.queuedFinal;
-    this.queuedFinal = null;
-    this.finalizing = true;
+    if (this.busy || !this.finalQueue.length) return;
+    const next = this.finalQueue.shift();
     this.runFinal(next.audio, next.meta);
   }
 
+  /** Bark and Qwen keep the model loaded: samples go straight over the pipe. */
+  transcribeWithHelper(int16, kind) {
+    const caption = kind === 'partial';
+    if (caption) this.busy = true; // one caption in flight; finals never wait for it
+    const job = this.qwen
+      ? this.qwen.transcribe(int16, this.cfg.qwenLanguage || 'auto', this.cfg.qwenContext)
+      : this.ear.transcribe(int16, { captionOf: caption ? this.speaker : null });
+    return job
+      .then(cleanup, (err) => {
+        if (!caption) this.emit('error', `${this.qwen ? 'CloudyQwen' : 'CloudyEar'} failed: ${err.message}`);
+        return '';
+      })
+      .then((text) => {
+        if (caption) this.busy = false;
+        return text;
+      });
+  }
+
   transcribe(int16, kind) {
-    // Qwen's live partials come from the streaming worker, not from WAV
+    // Qwen's live partials come from the streaming worker, not from
     // re-decodes. This path is only its final whole-utterance pass.
     if (this.qwen && kind === 'partial') return Promise.resolve('');
+    if (this.ear || this.qwen) return this.transcribeWithHelper(int16, kind);
     const seq = ++this._seq;
     const id = `${this.speaker}-${kind}-${Date.now()}-${seq}`;
     const wav = path.join(this.tmpDir, `${id}.wav`);
@@ -484,28 +641,6 @@ class CloudyVoice extends EventEmitter {
       if (kind !== 'final') this.drain();
       return text;
     };
-
-    // Qwen3-ASR keeps the model loaded in the Python/MLX worker.
-    if (this.qwen) {
-      return this.qwen
-        .transcribe(wav, this.cfg.qwenLanguage || 'auto')
-        .then((text) => finish(cleanup(text)))
-        .catch((err) => {
-          if (kind === 'final') this.emit('error', `CloudyQwen failed: ${err.message}`);
-          return finish('');
-        });
-    }
-
-    // Bark keeps the model loaded, so this is one request over stdin.
-    if (this.ear) {
-      return this.ear
-        .transcribe(wav)
-        .then((text) => finish(cleanup(text)))
-        .catch((err) => {
-          if (kind === 'final') this.emit('error', `CloudyEar failed: ${err.message}`);
-          return finish('');
-        });
-    }
 
     const model = this.modelFor(kind);
     const args = [
@@ -561,4 +696,4 @@ class CloudyVoice extends EventEmitter {
   }
 }
 
-module.exports = { CloudyVoice, SAMPLE_RATE };
+module.exports = { CloudyVoice, SAMPLE_RATE, completeness };

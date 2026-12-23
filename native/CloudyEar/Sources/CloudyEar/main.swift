@@ -9,8 +9,12 @@
 // Plus-lineage model this helper can load.
 // The process loads the model once and then answers one JSON request per line:
 //
-//   in : {"id": 1, "path": "/tmp/utterance.wav"}
+//   in : {"id": 1, "pcm": "<base64 Int16 LE, 16 kHz mono>"}
+//   in : {"id": 2, "pcm": "...", "caption": "them"}     (live caption; see RequestQueue)
+//   in : {"id": 3, "path": "/tmp/utterance.wav"}
 //   out: {"id": 1, "text": "Can you explain database indexes?"}
+//
+// A caption overtaken by a newer one is answered with "skipped": true.
 //
 // Events are emitted on stdout with an `event` key ("loading", "progress",
 // "ready"), errors carry `id` + `error`. Logs go to stderr only.
@@ -22,11 +26,12 @@ import Foundation
 import FluidAudio
 
 private let stdout = FileHandle.standardOutput
-private let stderr = FileHandle.standardError
+
+private let writeLock = NSLock()
 
 private func writeLine(_ handle: FileHandle, _ line: String) {
     guard let data = (line + "\n").data(using: .utf8) else { return }
-    handle.write(data)
+    writeLock.withLock { handle.write(data) }
 }
 
 private func emit(_ object: [String: Any]) {
@@ -37,8 +42,14 @@ private func emit(_ object: [String: Any]) {
     writeLine(stdout, text)
 }
 
-private func note(_ message: String) {
-    writeLine(stderr, message)
+/// Base64 Int16 LE samples as the Float32 the model takes.
+private func decodePCM(_ base64: String) -> [Float]? {
+    guard let data = Data(base64Encoded: base64), !data.isEmpty, data.count % 2 == 0 else { return nil }
+    return data.withUnsafeBytes { raw in
+        (0..<(data.count / 2)).map { index in
+            Float(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: index * 2, as: Int16.self))) / 32768
+        }
+    }
 }
 
 private func argument(_ name: String) -> String? {
@@ -82,18 +93,24 @@ struct CloudyEar {
         emit(["event": "ready"])
 
         // Bark 3.0 is stateless per utterance: every request gets a fresh decoder state.
-        func transcribe(_ path: String) async throws -> (text: String, ms: Int, audioMs: Int) {
+        func transcribe(_ request: Request) async throws -> (text: String, ms: Int, audioMs: Int) {
             var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
             let started = Date()
-            let result = try await manager.transcribe(
-                URL(fileURLWithPath: path), decoderState: &state)
+            let result: ASRResult
+            if let samples = request.samples {
+                result = try await manager.transcribe(samples, decoderState: &state)
+            } else {
+                result = try await manager.transcribe(
+                    URL(fileURLWithPath: request.path ?? ""), decoderState: &state)
+            }
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             return (result.text, ms, Int((result.duration * 1000).rounded()))
         }
 
         if let oneShot {
             do {
-                let result = try await transcribe(oneShot)
+                let result = try await transcribe(
+                    Request(id: 0, path: oneShot, samples: nil, captionOf: nil))
                 emit(["text": result.text, "ms": result.ms, "audioMs": result.audioMs])
                 exit(0)
             } catch {
@@ -102,25 +119,36 @@ struct CloudyEar {
             }
         }
 
-        while let line = readLine(strippingNewline: true) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard
-                !trimmed.isEmpty,
-                let data = trimmed.data(using: .utf8),
-                let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            else { continue }
+        let queue = RequestQueue()
+        Thread.detachNewThread {
+            while let line = readLine(strippingNewline: true) {
+                guard
+                    let data = line.data(using: .utf8),
+                    let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+                else { continue }
 
-            let id = request["id"] as? Int ?? 0
-            guard let path = request["path"] as? String else {
-                emit(["id": id, "error": "missing path"])
-                continue
+                let id = json["id"] as? Int ?? 0
+                let path = json["path"] as? String
+                let samples = (json["pcm"] as? String).flatMap(decodePCM)
+                guard path != nil || samples != nil else {
+                    emit(["id": id, "error": "missing pcm or path"])
+                    continue
+                }
+                let request = Request(
+                    id: id, path: path, samples: samples, captionOf: json["caption"] as? String)
+                if let replaced = queue.push(request) {
+                    emit(["id": replaced.id, "text": "", "skipped": true])
+                }
             }
+            queue.close()
+        }
 
+        while let request = queue.next() {
             do {
-                let result = try await transcribe(path)
-                emit(["id": id, "text": result.text, "ms": result.ms, "audioMs": result.audioMs])
+                let result = try await transcribe(request)
+                emit(["id": request.id, "text": result.text, "ms": result.ms, "audioMs": result.audioMs])
             } catch {
-                emit(["id": id, "error": "\(error)"])
+                emit(["id": request.id, "error": "\(error)"])
             }
         }
     }

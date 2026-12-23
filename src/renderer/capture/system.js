@@ -9,8 +9,8 @@
 // provides the WASAPI loopback internally, so nothing has to be installed on the
 // machine.
 //
-// The audio track is resampled to 16 kHz mono by the same AudioWorklet the
-// microphone path uses, and posted in 100 ms chunks.
+// Chromium resamples the track to the 16 kHz AudioContext; the AudioWorklet the
+// microphone path uses posts it in 20 ms chunks.
 
 const TARGET_RATE = 16000;
 
@@ -38,7 +38,7 @@ async function start() {
     throw new Error('No system audio track was returned. Microphone-only mode will be used.');
   }
 
-  ctx = new AudioContext({ sampleRate: 48000 });
+  ctx = new AudioContext({ sampleRate: TARGET_RATE });
   if (ctx.state === 'suspended') await ctx.resume();
   await ctx.audioWorklet.addModule('pcm-worklet.js');
 
