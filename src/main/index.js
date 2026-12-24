@@ -50,6 +50,7 @@ const { AnswerEngine } = require('./llm');
 const { EchoGate, isEchoOf, untilHeard } = require('./audio/EchoGate');
 const { pickForAnswer, shouldSkipAnswer, conversationFor, CONVERSATION_MAX_CHARS } = require('./pick');
 const sessionHistory = require('./session');
+const { CallMemory } = require('./memory');
 
 const binaries = require('./binaries');
 const { resolveBin, resolveEarBin, resolveAudioBin, resolveQwenWorker, resolveMouseBin } = binaries;
@@ -79,6 +80,11 @@ let jobDescriptionText = '';
 // The question the engine is answering right now. Cleared on error, cancel,
 // supersede or session clear so only a completed current answer is recorded.
 let pendingAnswer = null;
+// Notes on the older part of the call. Uses callProvider, not engine.ask, which
+// would cancel the answer on screen.
+const memory = new CallMemory((request) =>
+  engine.callProvider(config.load().provider, null, { ...request, onDelta: () => {} })
+);
 let lastAnswered = { text: '', at: 0, utteranceId: null, questionId: null };
 let starting = false; // guards against overlapping getUserMedia requests
 
@@ -156,9 +162,15 @@ function pushMeta() {
   overlaySend('tanay:meta', metaLine());
 }
 
+/** Fold older conversation into notes, but never while an answer is streaming. */
+function compactHistory() {
+  if (!engine.busy) memory.maybeCompact(turns, pendingAnswer?.questionId);
+}
+
 /** Shared by the ⌘⇧R hotkey and the tray; resets answers and transcript state. */
 function clearSession() {
   sessionHistory.clearHistory(turns);
+  memory.reset();
   lastAnswered = { text: '', at: 0, utteranceId: null, questionId: null };
   pendingAnswer = null;
   engine?.cancel();
@@ -484,6 +496,7 @@ async function ask(
     user: prompts.buildUserPrompt({
       transcript,
       conversation,
+      notes: memory.notes,
       resume: resumeText,
       jobDescription: jobDescriptionText,
       profile: cfg.profile,
@@ -637,6 +650,7 @@ function onFinalTranscript(text, meta = {}) {
   overlaySend('tanay:caption', { text: '', speaker });
   overlaySend('tanay:transcript', { text, speaker });
   pushMeta();
+  compactHistory();
 }
 
 /**
@@ -1453,6 +1467,7 @@ if (!gotLock) {
           pushMeta();
         }
         overlaySend('tanay:answer-end');
+        compactHistory();
       },
       onError: (msg) => {
         // A failed answer is not part of the session history.

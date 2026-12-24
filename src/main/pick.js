@@ -173,9 +173,9 @@ function isSetId(value) {
   return value !== undefined && value !== null && value !== '';
 }
 
-// The whole session goes to the model, but one request cannot grow without
-// bound: once this cap is hit the oldest turns are dropped, because the thing
-// being answered is always at the end.
+// One request cannot grow without bound. memory.js folds older turns into notes
+// before this cap is reached; if that fails, the oldest turns are dropped,
+// because the thing being answered is always at the end.
 const CONVERSATION_MAX_CHARS = 12000;
 
 /**
@@ -224,7 +224,7 @@ function conversationFor(
   if (!Array.isArray(turns)) return [];
 
   const rows = turns
-    .filter((turn) => turn && (!excludeQuestionId || turn.questionId !== excludeQuestionId))
+    .filter((turn) => turn && !turn.compacted && (!excludeQuestionId || turn.questionId !== excludeQuestionId))
     .map((turn) => ({ text: formatHistoryRow(turn), raw: turn, role: turn.role }))
     .filter((row) => row.text);
 

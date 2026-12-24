@@ -145,6 +145,7 @@ function systemPrompt(profile, { screenshot = false, sessionPrompt = '' } = {}) 
 function buildUserPrompt({
   transcript,
   conversation = [],
+  notes = '',
   resume = '',
   jobDescription = '',
   profile = 'interview',
@@ -155,7 +156,12 @@ function buildUserPrompt({
   const parts = [];
   if (jobDescription) parts.push(`<job_description>\n${jobDescription.slice(0, 8000)}\n</job_description>`);
   if (resume) parts.push(`<resume>\n${resume.slice(0, 12000)}\n</resume>`);
-  // Every earlier user turn and assistant answer, oldest first. Rows are
+  if (notes) {
+    parts.push(
+      `<earlier_in_call>\nNotes on the part of this call before <conversation>. Background only, never a new question. If they disagree with <conversation>, <conversation> is right.\n${notes}\n</earlier_in_call>`
+    );
+  }
+  // The recent user turns and assistant answers, oldest first. Rows are
   // labelled Interviewer / Me / User / Assistant answer by the history builder; the current
   // question is excluded here so it appears once, below.
   if (conversation.length) {

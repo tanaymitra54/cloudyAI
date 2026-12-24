@@ -614,6 +614,17 @@ Everything that was heard is kept, not a trimmed line:
   once when they overlap;
 - ⌘⇧R clears both.
 
+## Long calls
+
+The newest part of the conversation goes to the model word for word. Once it
+passes about 8,000 characters, the older part is folded into short running notes
+(up to 3,000 characters) that go with every question, so something said in the
+first minutes can still shape an answer an hour later. The notes are written in
+the background by the provider and model you already use, one small request at a
+time, and never while an answer is streaming in. If that request fails, the text
+stays as it was and the next turn tries again; only past 12,000 characters are
+the oldest lines left out. ⌘⇧R clears the notes too.
+
 ## How a long question is picked
 
 Pressing ⌘J answers the **latest question, however long it is** — not just the
